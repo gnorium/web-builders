@@ -437,6 +437,23 @@ public func src(_ value: String) -> CSS.Property {
   CSS.Property("src", value)
 }
 
+/// `@font-face`'s `font-display`: how text waits for its face.
+public enum FontDisplay: String, Sendable {
+  case auto, block, swap, fallback, optional
+}
+
+/// `@font-face`'s `font-display` descriptor.
+public func fontDisplay(_ value: FontDisplay) -> CSS.Property {
+  CSS.Property("font-display", value.rawValue)
+}
+
+/// `@font-face`'s `unicode-range` descriptor: the code points the face is
+/// asked for ("U+2190-21FF, U+2600-26FF"). A character outside it never
+/// loads the face.
+public func unicodeRange(_ value: String) -> CSS.Property {
+  CSS.Property("unicode-range", value)
+}
+
 public func backgroundColor(_ value: CSS.Color) -> CSS.Property {
   CSS.Property("background-color", value.value)
 }
