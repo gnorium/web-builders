@@ -3,6 +3,11 @@ import WebTypes
 
 extension DOM {
   #if SERVER
+    /// Whether pages render indented, a child a line (`GNORIUM_HTML_PRETTY=1`,
+    /// read once at the server's start), for reading the source: off, they
+    /// render compact (user, 2026-11-15). The page draws the same either way.
+    public nonisolated(unsafe) static var prettyHTML = false
+
     public class DocumentFragment: Node, @unchecked Sendable {
       public var children: [Node]
       public init(_ children: [Node]) {
@@ -10,9 +15,7 @@ extension DOM {
         super.init()
       }
       public override func render(indent: Int = 0) -> String {
-        var result = ""
-        write(to: &result, indent: indent)
-        return result
+        IconSprite.rendering { out in write(to: &out, indent: indent) }
       }
       /// Its children compact as an element's are (`Element.spaced`): a
       /// space only beside what flows inline.
@@ -20,7 +23,7 @@ extension DOM {
         for (index, node) in children.enumerated() {
           node.write(to: &out, indent: indent)
           guard index < children.count - 1 else { continue }
-          if Element.spaced(node, children[index + 1]) { out.append(" ") }
+          if DOM.prettyHTML { out.append("\n") } else if Element.spaced(node, children[index + 1]) { out.append(" ") }
         }
       }
       public override var nodeType: HTML.NodeType { .documentFragmentNode }

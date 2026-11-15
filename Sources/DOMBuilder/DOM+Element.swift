@@ -39,9 +39,7 @@ extension DOM {
 
     #if SERVER
     public override func render(indent: Int = 0) -> String {
-      var out = ""
-      write(to: &out, indent: indent)
-      return out
+      IconSprite.rendering { out in write(to: &out, indent: indent) }
     }
 
     /// `render(indent:)`, appended to `out`: the same bytes, without building
@@ -59,10 +57,45 @@ extension DOM {
       // An inline element, or one holding text, ran its children together
       // as written, and still does.
       let packed = inline || children.contains { $0 is Text }
+      // A static icon: its shapes once, as the page's symbol (`IconSprite`).
+      if tag == "svg", let sprite = IconSprite.current, IconSprite.spritable(self) {
+        var shapes = ""
+        for child in children { child.write(to: &shapes, indent: 0) }
+        let id = sprite.id(viewBox: attributes.first { $0.0 == "viewBox" }?.1 ?? "", shapes: shapes)
+        out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#"); out.append(id)
+        out.append("\"></use></svg>")
+        return
+      }
+      if DOM.prettyHTML, !packed, !children.isEmpty {
+        writePretty(to: &out, indent: indent)
+        return
+      }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
       for (index, child) in children.enumerated() {
         if !packed, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
         child.write(to: &out, indent: 0)
+      }
+      if tag == "body" { IconSprite.current?.writeRest(to: &out) }
+      out.append("</"); out.append(tag); out.append(">")
+    }
+
+    /// `DOM.prettyHTML`'s form: each element child on its own line, indented
+    /// two spaces a level, as the source reads best (a child that renders
+    /// nothing takes no line).
+    private func writePretty(to out: inout String, indent: Int) {
+      for _ in 0..<max(indent, 0) { out.append("  ") }
+      out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
+      var written = 0
+      for child in children {
+        out.append("\n")
+        let before = out.utf8.count
+        child.write(to: &out, indent: indent + 1)
+        if out.utf8.count == before { out.unicodeScalars.removeLast() } else { written += 1 }
+      }
+      if tag == "body" { IconSprite.current?.writeRest(to: &out) }
+      if written > 0 {
+        out.append("\n")
+        for _ in 0..<max(indent, 0) { out.append("  ") }
       }
       out.append("</"); out.append(tag); out.append(">")
     }
