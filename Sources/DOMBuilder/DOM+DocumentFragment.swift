@@ -14,10 +14,13 @@ extension DOM {
         write(to: &result, indent: indent)
         return result
       }
+      /// Its children compact as an element's are (`Element.spaced`): a
+      /// space only beside what flows inline.
       public override func write(to out: inout String, indent: Int) {
         for (index, node) in children.enumerated() {
           node.write(to: &out, indent: indent)
-          if index < children.count - 1 { out.append("\n") }
+          guard index < children.count - 1 else { continue }
+          if Element.spaced(node, children[index + 1]) { out.append(" ") }
         }
       }
       public override var nodeType: HTML.NodeType { .documentFragmentNode }

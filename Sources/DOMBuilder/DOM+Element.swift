@@ -51,53 +51,39 @@ extension DOM {
         out.append("<"); out.append(tag); writeAttributes(to: &out); out.append("/>")
         return
       }
-      func open() {
-        for _ in 0..<max(indent, 0) { out.append("  ") }
-        out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
+      // Compact (user, 2026-11-15): no indentation or line breaks, which
+      // were 4 in 10 of a revision page's nodes. A space stays between two
+      // children where either flows inline (`isPhrasing`): there it is the
+      // gap between words a reader sees ("madhavik submitted …"); between
+      // blocks, and in an SVG, whitespace draws nothing and is dropped.
+      // An inline element, or one holding text, ran its children together
+      // as written, and still does.
+      let packed = inline || children.contains { $0 is Text }
+      out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
+      for (index, child) in children.enumerated() {
+        if !packed, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
+        child.write(to: &out, indent: 0)
       }
-      func close(_ out: inout String) {
-        out.append("</"); out.append(tag); out.append(">")
-      }
-      if children.isEmpty {
-        open(); close(&out)
-        return
-      }
-      if children.count == 1, let text = children[0] as? Text {
-        open()
-        text.write(to: &out, indent: 0)
-        close(&out)
-        return
-      }
-      var hasTextChild = false
-      for child in children where child is Text {
-        hasTextChild = true
-        break
-      }
-      if inline || hasTextChild {
-        open()
-        for child in children { child.write(to: &out, indent: 0) }
-        close(&out)
-        return
-      }
-      open()
-      // Each child on its own line; a child that renders nothing takes no
-      // line, and with none the tags close on the opening line.
-      var written = 0
-      for child in children {
-        out.append("\n")
-        let before = out.utf8.count
-        child.write(to: &out, indent: indent + 1)
-        if out.utf8.count == before {
-          out.unicodeScalars.removeLast()
-        } else {
-          written += 1
-        }
-      }
-      if written > 0 {
-        out.append("\n")
-        for _ in 0..<max(indent, 0) { out.append("  ") }
-      }
-      close(&out)
+      out.append("</"); out.append(tag); out.append(">")
+    }
+
+    /// The tags that flow inline by default (HTML's phrasing content):
+    /// whitespace beside one is a visible space.
+    static let phrasing: Set<String> = [
+      "a", "abbr", "b", "bdi", "bdo", "br", "button", "cite", "code", "data", "dfn", "em", "i", "img", "input",
+      "kbd", "label", "mark", "meter", "output", "progress", "q", "s", "samp", "select", "small", "span", "strong",
+      "sub", "sup", "svg", "textarea", "time", "u", "var", "wbr",
+    ]
+
+    static func isPhrasing(_ node: Node) -> Bool {
+      if let element = node as? Element { return phrasing.contains(element.tag) }
+      return node is Text || node is DocumentFragment
+    }
+
+    /// Whether the two siblings keep a space between them, as the line
+    /// break the renderer wrote between them made one.
+    static func spaced(_ a: Node, _ b: Node) -> Bool {
+      isPhrasing(a) || isPhrasing(b)
     }
 
     private func writeAttributes(to out: inout String) {
