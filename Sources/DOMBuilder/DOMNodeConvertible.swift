@@ -8,7 +8,11 @@ public protocol DOMNodeConvertible: Sendable {
 
 extension DOMNodeConvertible {
   public func render(indent: Int = 0) -> String {
-    build().render(indent: indent)
+    #if SERVER
+      DOM.IconSprite.rendering { out in build().write(to: &out, indent: indent) }
+    #else
+      build().render(indent: indent)
+    #endif
   }
 }
 

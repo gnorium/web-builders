@@ -71,11 +71,20 @@ extension DOM {
         return
       }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
-      for (index, child) in children.enumerated() {
-        if !packed, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
-        child.write(to: &out, indent: 0)
+      if tag == "body", let sprite = IconSprite.current {
+        var bodyContent = ""
+        for (index, child) in children.enumerated() {
+          if !packed, index > 0, Self.spaced(children[index - 1], child) { bodyContent.append(" ") }
+          child.write(to: &bodyContent, indent: 0)
+        }
+        sprite.writeRest(to: &out)
+        out.append(bodyContent)
+      } else {
+        for (index, child) in children.enumerated() {
+          if !packed, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
+          child.write(to: &out, indent: 0)
+        }
       }
-      if tag == "body" { IconSprite.current?.writeRest(to: &out) }
       out.append("</"); out.append(tag); out.append(">")
     }
 
@@ -86,13 +95,29 @@ extension DOM {
       for _ in 0..<max(indent, 0) { out.append("  ") }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
       var written = 0
-      for child in children {
-        out.append("\n")
-        let before = out.utf8.count
-        child.write(to: &out, indent: indent + 1)
-        if out.utf8.count == before { out.unicodeScalars.removeLast() } else { written += 1 }
+      if tag == "body", let sprite = IconSprite.current {
+        var bodyContent = ""
+        for child in children {
+          bodyContent.append("\n")
+          let before = bodyContent.utf8.count
+          child.write(to: &bodyContent, indent: indent + 1)
+          if bodyContent.utf8.count == before { bodyContent.unicodeScalars.removeLast() } else { written += 1 }
+        }
+        if sprite.hasPending {
+          out.append("\n")
+          for _ in 0..<max(indent + 1, 0) { out.append("  ") }
+          sprite.writeRest(to: &out)
+          written += 1
+        }
+        out.append(bodyContent)
+      } else {
+        for child in children {
+          out.append("\n")
+          let before = out.utf8.count
+          child.write(to: &out, indent: indent + 1)
+          if out.utf8.count == before { out.unicodeScalars.removeLast() } else { written += 1 }
+        }
       }
-      if tag == "body" { IconSprite.current?.writeRest(to: &out) }
       if written > 0 {
         out.append("\n")
         for _ in 0..<max(indent, 0) { out.append("  ") }

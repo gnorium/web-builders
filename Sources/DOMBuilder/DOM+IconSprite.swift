@@ -13,8 +13,10 @@ import WebTypes
     /// (`data-sprite="false"`).
     ///
     /// Each top-level render collects its own (`IconSprite.rendering`) and
-    /// writes them: before a page's `</body>`, else after a fragment, so a
-    /// part a page fetches and inserts carries the symbols it uses.
+    /// writes them at the start of a page's `<body>`, else at the start of a
+    /// fragment, so every `<symbol>` is parsed before the first `<use>` that
+    /// references it—preventing streaming pop-in and browser forward-reference
+    /// `<use>` failures on large pages.
     public final class IconSprite: @unchecked Sendable {
       @TaskLocal public static var current: IconSprite?
 
@@ -22,8 +24,13 @@ import WebTypes
       private var ids: Set<String> = []
       private var written = 0
 
-      /// `node` rendered by `write`, its sprite written where it goes; a
-      /// render inside another's adds to the outer's.
+      /// Whether any collected symbols have not been written yet.
+      var hasPending: Bool { written < symbols.count }
+
+      /// `node` rendered by `write`, its sprite written before any `<use>`
+      /// that references it (at the start of `<body>` for full pages, else at
+      /// the start of the fragment); a render inside another's adds to the
+      /// outer's.
       static func rendering(_ write: (inout String) -> Void) -> String {
         var out = ""
         if current != nil {
@@ -31,9 +38,14 @@ import WebTypes
           return out
         }
         let sprite = IconSprite()
-        $current.withValue(sprite) { write(&out) }
-        sprite.writeRest(to: &out)
-        return out
+        var body = ""
+        $current.withValue(sprite) { write(&body) }
+        if sprite.hasPending {
+          sprite.writeRest(to: &out)
+          out.append(body)
+          return out
+        }
+        return body
       }
 
       /// The id of the symbol of these shapes, made the first time.
