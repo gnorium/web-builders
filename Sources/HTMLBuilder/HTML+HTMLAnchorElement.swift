@@ -25,7 +25,7 @@ extension HTML.HTMLAnchorElement {
   public func rel(_ value: String) -> Self { addingAttribute("rel", value) }
   public func rel(_ value: HTML.Link.Rel) -> Self { addingAttribute("rel", value.rawValue) }
   public func rel(_ values: HTML.Link.Rel...) -> Self {
-    addingAttribute("rel", values.map { $0.rawValue }.joined(separator: " "))
+    addingAttribute("rel", stringJoin(values.map { $0.rawValue }, separator: " "))
   }
   public func download(_ value: String) -> Self { addingAttribute("download", value) }
 }

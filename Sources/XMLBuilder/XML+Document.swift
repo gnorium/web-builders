@@ -19,11 +19,13 @@ extension XML {
     }
 
     public func render() -> String {
-      if let ns = namespace { _ = root.addingAttribute("xmlns", ns) }
+      if let ns = namespace, !root.attributes.contains(where: { stringEquals($0.0, "xmlns") }) {
+        _ = root.addingAttribute("xmlns", ns)
+      }
       var lines: [String] = []
       if !stringIsEmpty(declaration) { lines.append(declaration) }
       lines.append(root.render(indent: 0))
-      return lines.joined(separator: "\n")
+      return stringJoin(lines, separator: "\n")
     }
   }
 }

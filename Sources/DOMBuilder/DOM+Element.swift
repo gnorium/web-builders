@@ -270,17 +270,24 @@ extension DOM {
         }
       }
 
-public var outerHTML: String {
-        let bufferSize = 1024 * 16
-        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize + 1)
-        defer { buffer.deallocate() }
-        let len = element_getOuterHTML(id, buffer, Int32(bufferSize))
-        if len > 0 {
-          return buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
-            String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+      public var outerHTML: String {
+        var capacity = 1024 * 16
+        while true {
+          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity + 1)
+          let len = element_getOuterHTML(id, buffer, Int32(capacity))
+          if len >= 0 {
+            let result = buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
+              String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+            }
+            buffer.deallocate()
+            return result
           }
+          buffer.deallocate()
+          guard len < -1 else { return "" }
+          let needed = Int(-len) - 1 + 16
+          guard needed > capacity else { return "" }
+          capacity = needed
         }
-        return ""
       }
 
       @discardableResult

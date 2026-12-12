@@ -76,7 +76,11 @@ import WebTypes
         out.append(" style=\"position:absolute;width:0;height:0;overflow:hidden\">")
         for symbol in symbols[written...] {
           out.append("<symbol id=\""); out.append(symbol.id); out.append("\"")
-          if !symbol.viewBox.isEmpty { out.append(" viewBox=\""); out.append(symbol.viewBox); out.append("\"") }
+          if !symbol.viewBox.isEmpty {
+            out.append(" viewBox=\"")
+            appendEscapedHTML(symbol.viewBox, quotes: true, to: &out)
+            out.append("\"")
+          }
           out.append(">"); out.append(symbol.shapes); out.append("</symbol>")
         }
         out.append("</svg>")

@@ -33,18 +33,23 @@ extension DOM {
     #if CLIENT
       public var textContent: String? {
         get {
-          let initialSize = 4096
-          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: initialSize + 1)
-          let len = element_getTextContent(id, buffer, Int32(initialSize))
-          if len >= 0 {
-            let result = buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
-              String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+          var capacity = 4096
+          while true {
+            let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity + 1)
+            let len = element_getTextContent(id, buffer, Int32(capacity))
+            if len >= 0 {
+              let result = buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
+                String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+              }
+              buffer.deallocate()
+              return result
             }
             buffer.deallocate()
-            return result
+            guard len < -1 else { return nil }
+            let needed = Int(-len) - 1 + 16
+            guard needed > capacity else { return nil }
+            capacity = needed
           }
-          buffer.deallocate()
-          return nil
         }
         set {
           guard let value = newValue else { return }

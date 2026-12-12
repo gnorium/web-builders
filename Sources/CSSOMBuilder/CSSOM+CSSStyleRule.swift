@@ -7,14 +7,19 @@ extension CSSOM {
     public var selectorText: String
     public let style: CSSOM.CSSStyleDeclaration
     public var nestedRules: [CSSOM.CSSRule]
+    /// True once `applyPrefix` has already resolved `selectorText` against its
+    /// ancestor prefix, so `renderFlattened` does not join it a second time.
+    public var isPrefixed: Bool
 
     public init(
       _ selectorText: String,
       style: CSSOM.CSSStyleDeclaration = CSSOM.CSSStyleDeclaration(),
-      nestedRules: [CSSOM.CSSRule] = []
+      nestedRules: [CSSOM.CSSRule] = [],
+      isPrefixed: Bool = false
     ) {
       self.selectorText = selectorText
       self.style = style
+      self.isPrefixed = isPrefixed
       // A declaration-context `@CSSBuilder` block stashes nested rules on the
       // declaration as a transient transport; move them onto the rule (where
       // they belong in CSSOM) and clear the declaration so it holds only
@@ -35,9 +40,7 @@ extension CSSOM {
     /// `<prefix>:checked + .checkbox-icon { … }`.
     public func renderFlattened(prefix: String) -> String {
       let full: String
-      if stringIsEmpty(prefix) {
-        full = selectorText
-      } else if stringStartsWith(selectorText, prefix) {
+      if stringIsEmpty(prefix) || isPrefixed {
         full = selectorText
       } else {
         full = CSSOM.joinSelectors(prefix, selectorText)

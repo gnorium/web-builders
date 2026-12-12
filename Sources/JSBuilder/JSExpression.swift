@@ -47,13 +47,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       }
       return doubleToString(n)
     case .string(let s):
-      // Use single quotes if string contains double quotes but no single quotes
-      if s.contains("\"") && !s.contains("'") {
-        return "'\(s)'"
-      }
-      // Otherwise use double quotes (escape any double quotes in the string)
-      let escaped = stringReplace(s, "\"", "\\\"")
-      return "\"\(escaped)\""
+      return "\"\(scriptSafeJSON(jsonEscapeString(s)))\""
     case .templateLiteral(let template, let interpolations):
       // Template literal: `text ${expr} more text`
       var result = "`\(template)"
@@ -148,15 +142,15 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
             }
           }
           result = "\(result)\(innerInd)\(key)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
-        } else if case .identifier(let name) = value, name == key {
+        } else if case .identifier(let name) = value, stringEquals(name, key) {
           // ES6 property shorthand: when key and value are the same identifier
           result = "\(result)\(innerInd)\(key)"
         } else {
           // For other values, render with indent context (we're at indent + 1 inside the object)
           let rendered = value.render(indent: indent + 1)
-          // Quote key if it contains special characters (like hyphens)
-          let needsQuoting = key.contains("-") || key.contains(" ")
-          let quotedKey = needsQuoting ? "\"\(key)\"" : key
+          // Quote key if it contains special characters (like hyphens or spaces)
+          let needsQuoting = stringContains(key, "-") || stringContains(key, " ")
+          let quotedKey = needsQuoting ? "\"\(scriptSafeJSON(jsonEscapeString(key)))\"" : key
           result = "\(result)\(innerInd)\(quotedKey): \(rendered)"
         }
         // Add comma and newline (except for last item)

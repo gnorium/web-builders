@@ -23,7 +23,7 @@ extension HTML.HTMLLinkElement {
   public func href(_ value: String) -> Self { addingAttribute("href", value) }
   public func rel(_ value: String) -> Self { addingAttribute("rel", value) }
   public func rel(_ value: HTML.Link.Rel) -> Self { addingAttribute("rel", value.rawValue) }
-  public func rel(_ values: HTML.Link.Rel...) -> Self { addingAttribute("rel", values.map { $0.rawValue }.joined(separator: " ")) }
+  public func rel(_ values: HTML.Link.Rel...) -> Self { addingAttribute("rel", stringJoin(values.map { $0.rawValue }, separator: " ")) }
   public func sizes(_ width: Int, _ height: Int) -> Self { addingAttribute("sizes", "\(width)x\(height)") }
   public func type(_ value: String) -> Self { addingAttribute("type", value) }
   public func media(_ value: String) -> Self { addingAttribute("media", value) }

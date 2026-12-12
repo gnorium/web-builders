@@ -31,7 +31,7 @@ extension XML {
       if let t = text { s += xmlEscape(t) }
       if !children.isEmpty {
         s += "\n"
-        s += children.map { $0.render(indent: indent + 1) }.joined(separator: "\n")
+        s += stringJoin(children.map { $0.render(indent: indent + 1) }, separator: "\n")
         s += "\n\(ind)"
       }
       s += "</\(name)>"

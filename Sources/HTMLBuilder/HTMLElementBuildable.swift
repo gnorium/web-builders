@@ -31,31 +31,29 @@ public func processStyleBlock(
     }
   }
 
-  // 1. Build inline style string (guarantees specificity 1000 & 100% layout accuracy)
-  var inlineStyle = ""
-  if let decl = inlineDecl, decl.length > 0 {
+  func buildInlineStyle(_ decl: CSSOM.CSSStyleDeclaration?) -> String {
+    guard let decl, decl.length > 0 else { return "" }
     var newStylePart = ""
     decl.forEach { property, value, priority in
       let important = stringEquals(priority, "important") ? " !important" : ""
       let line = "\(property): \(value)\(important);"
       newStylePart = stringIsEmpty(newStylePart) ? line : "\(newStylePart) \(line)"
     }
-
-    var joined = ""
+    let joined: String
     if let existing = existingStyle, !stringIsEmpty(existing) {
       joined = "\(existing) \(newStylePart)"
     } else {
       joined = newStylePart
     }
-    inlineStyle = stringTrim(joined)
+    return stringTrim(joined)
   }
 
-  // 2. If no other rules, done
+  // 1. If no other rules, build inline style directly and return.
   if styleRules.count == 0 {
-    return (inlineStyle, false)
+    return (buildInlineStyle(inlineDecl), false)
   }
 
-  // 3. Build selector prefix from class name
+  // 2. Build selector prefix from class name
   let classParts = stringSplit(className, separator: " ")
   var selectorPrefix = ""
   if prefix && !stringIsEmpty(className) {
@@ -110,6 +108,10 @@ public func processStyleBlock(
   inlineDecl = effectiveInlineDecl
   styleRules = filteredRules
 
+  // Build inline style string AFTER Step 3b so classless selector("&")
+  // promotions are included (guarantees specificity 1000 & 100% layout accuracy).
+  let inlineStyle = buildInlineStyle(inlineDecl)
+
   #if SERVER
     // A response that only links its stylesheets needs to know whether this
     // owner has rules here, not their text (`withRequestCollector`).
@@ -133,7 +135,7 @@ public func processStyleBlock(
         sel = CSSOM.joinSelectors(currentPrefix, styleRule.selectorText)
       }
       let inner = styleRule.nestedRules.map { applyPrefix($0, currentPrefix: sel) }
-      return CSSOM.CSSStyleRule(sel, style: styleRule.style, nestedRules: inner)
+      return CSSOM.CSSStyleRule(sel, style: styleRule.style, nestedRules: inner, isPrefixed: true)
     }
     if let mediaRule = rule as? CSSOM.CSSMediaRule {
       let inner = mediaRule.cssRules.items.map { applyPrefix($0, currentPrefix: currentPrefix) }

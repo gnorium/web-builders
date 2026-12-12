@@ -26,7 +26,10 @@ import WebTypes
       var buffer = [UInt8](repeating: 0, count: capacity)
       let length = element_getValue(elementID, &buffer, Int32(capacity))
       if length >= 0 { return String(decoding: buffer[0..<Int(length)], as: UTF8.self) }
-      capacity = Int(-length) - 1 + 16
+      guard length < -1 else { return "" }
+      let needed = Int(-length) - 1 + 16
+      guard needed > capacity else { return "" }
+      capacity = needed
     }
   }
 
@@ -43,7 +46,10 @@ import WebTypes
       var buffer = [UInt8](repeating: 0, count: capacity)
       let length = element_getDefaultValue(elementID, &buffer, Int32(capacity))
       if length >= 0 { return String(decoding: buffer[0..<Int(length)], as: UTF8.self) }
-      capacity = Int(-length) - 1 + 16
+      guard length < -1 else { return "" }
+      let needed = Int(-length) - 1 + 16
+      guard needed > capacity else { return "" }
+      capacity = needed
     }
   }
 

@@ -25,7 +25,7 @@ extension CSSOM {
         }
       }
       if parts.isEmpty { return "" }
-      return "@container \(conditionText) {\n\(stringJoin(parts, separator: "\n\n"))\n}"
+      return "@container \(conditionText) {\n\(stringJoin(parts, separator: "\n"))\n}"
     }
   }
 }

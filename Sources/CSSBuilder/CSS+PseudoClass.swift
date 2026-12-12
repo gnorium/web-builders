@@ -234,6 +234,10 @@ import WebTypes
         }
       }
 
+      public static func == (lhs: CSS.PseudoClass, rhs: CSS.PseudoClass) -> Bool {
+        stringEquals(lhs.rawValue, rhs.rawValue)
+      }
+
       public static func not(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
         .not(pseudoClass.rawValue)
       }

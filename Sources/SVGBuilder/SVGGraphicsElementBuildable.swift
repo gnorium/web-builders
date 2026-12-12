@@ -21,7 +21,7 @@ extension SVGGraphicsElementBuildable {
   }
 
   public func transform(_ values: SVG.Transform...) -> Self {
-    addingAttribute("transform", values.map(\.value).joined(separator: " "))
+    addingAttribute("transform", stringJoin(values.map(\.value), separator: " "))
   }
 
   public func transform(_ value: CSS.TransformFunction) -> Self {

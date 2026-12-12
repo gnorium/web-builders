@@ -29,10 +29,10 @@ public struct JSBuilder: Sendable {
   public static func buildExpression(_ expression: String) -> [JSStatement] { [.raw(expression)] }
   #if SERVER
     public static func buildExpression(_ expression: JSONLD) -> [JSStatement] {
-      [.raw(expression.format())]
+      [.raw(scriptSafeJSON(expression.format()))]
     }
     public static func buildExpression(_ expression: JSONImportMap) -> [JSStatement] {
-      [.raw(expression.format())]
+      [.raw(scriptSafeJSON(expression.format()))]
     }
 
   #endif

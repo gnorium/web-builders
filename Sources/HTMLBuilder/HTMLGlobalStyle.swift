@@ -149,8 +149,9 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   #endif
 
   private func append(_ content: String, to destination: inout [String], key: String) {
-    // Split into individual CSS blocks and deduplicate
-    for block in stringSplit(content, separator: "\n\n") {
+    // Split into top-level CSS blocks at brace depth 0 so `@media` / `@container`
+    // blocks containing internal blank lines are never severed mid-block.
+    for block in Self.splitTopLevelBlocks(content) {
       let trimmed = stringTrim(block)
       guard !stringIsEmpty(trimmed) else { continue }
 
@@ -171,6 +172,52 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
         }
       #endif
     }
+  }
+
+  /// Splits `content` on `\n\n` boundaries only when outside `{ ... }` blocks
+  /// and string literals.
+  private static func splitTopLevelBlocks(_ content: String) -> [String] {
+    let bytes = Array(content.utf8)
+    var out: [String] = []
+    var start = 0
+    var depth = 0
+    var quote: UInt8 = 0
+    var escaped = false
+    var i = 0
+    while i < bytes.count {
+      let b = bytes[i]
+      if quote != 0 {
+        if escaped {
+          escaped = false
+        } else if b == 0x5C {  // '\'
+          escaped = true
+        } else if b == quote {
+          quote = 0
+        }
+        i += 1
+        continue
+      }
+      if b == 0x22 || b == 0x27 {
+        quote = b
+      } else if b == 0x7B {  // '{'
+        depth += 1
+      } else if b == 0x7D {  // '}'
+        if depth > 0 { depth -= 1 }
+      } else if depth == 0 && b == 0x0A && i + 1 < bytes.count && bytes[i + 1] == 0x0A {
+        if i > start {
+          out.append(String(decoding: bytes[start..<i], as: UTF8.self))
+        }
+        i += 2
+        while i < bytes.count && bytes[i] == 0x0A { i += 1 }
+        start = i
+        continue
+      }
+      i += 1
+    }
+    if start < bytes.count {
+      out.append(String(decoding: bytes[start..<bytes.count], as: UTF8.self))
+    }
+    return out
   }
 
   public func getAndReset() -> String {
@@ -246,6 +293,7 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
       #if SERVER
       styleSheetBlocks = [:]
       styleSheetOwners = []
+      ownersWithRules = []
       seen = [:]
       #endif
     }

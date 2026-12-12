@@ -47,15 +47,15 @@ public struct HTMLBuilder {
   /// by a string literal, and a bare literal in the builder is text.
   @_disfavoredOverload
   public static func buildExpression(_ json: JSON) -> [DOM.Node] {
-    [DOM.Text(json.format(), isRaw: true)]
+    [DOM.Text(scriptSafeJSON(json.format()), isRaw: true)]
   }
 
   public static func buildExpression(_ jsonLD: JSONLD) -> [DOM.Node] {
-    [DOM.Text(jsonLD.format(), isRaw: true)]
+    [DOM.Text(scriptSafeJSON(jsonLD.format()), isRaw: true)]
   }
 
   public static func buildExpression(_ importMap: JSONImportMap) -> [DOM.Node] {
-    [DOM.Text(importMap.format(), isRaw: true)]
+    [DOM.Text(scriptSafeJSON(importMap.format()), isRaw: true)]
   }
 
   public static func buildExpression(_ nodes: [DOM.Node]) -> [DOM.Node] {
