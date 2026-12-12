@@ -48,6 +48,20 @@ import WebTypes
         return body
       }
 
+      /// Renders a standalone HTML fragment (`?part=thread`, `?part=locution`)
+      /// with its own `<svg class="icon-sprite">` even while an outer page
+      /// render is active, so client-side `adoptIconSprites` receives every
+      /// symbol the fragment references when the outer page HTML is discarded.
+      public static func renderingStandalone(_ body: () -> String) -> String {
+        let sprite = IconSprite()
+        let content = $current.withValue(sprite) { body() }
+        guard sprite.hasPending else { return content }
+        var out = ""
+        sprite.writeRest(to: &out)
+        out.append(content)
+        return out
+      }
+
       /// The id of the symbol of these shapes, made the first time.
       func id(viewBox: String, shapes: String) -> String {
         let id = "i" + Self.hash(viewBox + "|" + shapes)
