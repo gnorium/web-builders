@@ -101,4 +101,7 @@ import WebTypes
 
   @_extern(wasm, module: "env", name: "form_submit")
   func form_submit(_ elementID: Int32)
+
+  @_extern(wasm, module: "env", name: "form_requestSubmit")
+  func form_requestSubmit(_ elementID: Int32)
 #endif

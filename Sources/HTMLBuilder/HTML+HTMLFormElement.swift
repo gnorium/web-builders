@@ -18,6 +18,12 @@ extension HTML {
         form_submit(id)
       #endif
     }
+
+    public func requestSubmit() {
+      #if CLIENT
+        form_requestSubmit(id)
+      #endif
+    }
   }
 }
 
