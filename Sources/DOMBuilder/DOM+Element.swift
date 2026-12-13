@@ -229,23 +229,24 @@ extension DOM {
     #if CLIENT
       public var innerHTML: String {
         get {
-          // Grows to fit. `writeString` clamps to the buffer and returns the
-          // clamped length rather than signaling truncation, so a full buffer is
-          // the only evidence available: when the result fills `bufferSize - 1`
-          // bytes it may have been cut, and the read is retried larger. A fixed
-          // 16KB buffer silently truncated anything bigger.
-          var bufferSize = 1024 * 16
+          // Grow-and-retry via `writeStringGrowable`: at most two bridge calls
+          // instead of repeated exponential DOM serializations.
+          var capacity = 1024 * 16
           while true {
-            let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize + 1)
+            let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
             defer { buffer.deallocate() }
-            let len = element_getInnerHTML(id, buffer, Int32(bufferSize))
+            let len = element_getInnerHTML(id, buffer, Int32(capacity))
+            if len < -1 {
+              let needed = Int(-len)
+              if needed <= capacity { return "" }
+              capacity = needed
+              continue
+            }
             let filled = Int(len)
             if filled <= 0 { return "" }
-            let text = buffer.withMemoryRebound(to: UInt8.self, capacity: filled) { ptr in
+            return buffer.withMemoryRebound(to: UInt8.self, capacity: filled) { ptr in
               String(decoding: UnsafeBufferPointer(start: ptr, count: filled), as: UTF8.self)
             }
-            if filled < bufferSize - 1 { return text }
-            bufferSize *= 2
           }
         }
         set {
