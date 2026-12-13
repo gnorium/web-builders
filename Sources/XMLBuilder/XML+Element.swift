@@ -94,13 +94,36 @@ extension XML {
     }
 
     public static func escape(_ s: String) -> String {
-      var r = s
-      r = stringReplace(r, "&", "&amp;")
-      r = stringReplace(r, "<", "&lt;")
-      r = stringReplace(r, ">", "&gt;")
-      r = stringReplace(r, "\"", "&quot;")
-      r = stringReplace(r, "'", "&apos;")
-      return r
+      let bytes = Array(s.utf8)
+      var out: [UInt8] = []
+      out.reserveCapacity(bytes.count)
+      var i = 0
+      while i < bytes.count {
+        let b = bytes[i]
+        // Strip XML 1.0 illegal C0 control characters (only HT, LF, CR are legal).
+        if b < 0x20 {
+          if b == 0x09 || b == 0x0A || b == 0x0D { out.append(b) }
+          i += 1
+          continue
+        }
+        // Strip XML 1.0 illegal noncharacters U+FFFE (EF BF BE) and U+FFFF (EF BF BF).
+        if b == 0xEF, i + 2 < bytes.count, bytes[i + 1] == 0xBF,
+          bytes[i + 2] == 0xBE || bytes[i + 2] == 0xBF
+        {
+          i += 3
+          continue
+        }
+        switch b {
+        case 0x26: out.append(contentsOf: "&amp;".utf8)
+        case 0x3C: out.append(contentsOf: "&lt;".utf8)
+        case 0x3E: out.append(contentsOf: "&gt;".utf8)
+        case 0x22: out.append(contentsOf: "&quot;".utf8)
+        case 0x27: out.append(contentsOf: "&apos;".utf8)
+        default: out.append(b)
+        }
+        i += 1
+      }
+      return String(decoding: out, as: UTF8.self)
     }
   }
 }

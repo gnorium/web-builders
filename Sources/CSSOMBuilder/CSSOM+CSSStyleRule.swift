@@ -67,10 +67,52 @@ extension CSSOM {
   /// in the child, e.g. `&[data-x]`, `&:hover`, `.foo &`). If the child carries some
   /// other combinator/pseudo/attribute prefix (space, `>`, `+`, `~`, `:`, `[`), it is
   /// concatenated directly; otherwise a descendant combinator (space) is inserted.
+  /// Substitutes `&` with `replacement` only outside `'...'` and `"..."` string literals.
+  private static func replaceAmpersandOutsideQuotes(_ selector: String, with replacement: String)
+    -> (result: String, replaced: Bool)
+  {
+    let bytes = Array(selector.utf8)
+    let repBytes = Array(replacement.utf8)
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count)
+    var quote: UInt8 = 0
+    var escaped = false
+    var replaced = false
+    for b in bytes {
+      if escaped {
+        out.append(b)
+        escaped = false
+        continue
+      }
+      if b == 0x5C {  // '\'
+        out.append(b)
+        escaped = true
+        continue
+      }
+      if quote != 0 {
+        out.append(b)
+        if b == quote { quote = 0 }
+        continue
+      }
+      if b == 0x22 || b == 0x27 {  // '"' or '\''
+        quote = b
+        out.append(b)
+        continue
+      }
+      if b == 0x26 {  // '&'
+        out.append(contentsOf: repBytes)
+        replaced = true
+      } else {
+        out.append(b)
+      }
+    }
+    return (String(decoding: out, as: UTF8.self), replaced)
+  }
+
   public static func joinSelectors(_ parent: String, _ child: String) -> String {
     if stringIsEmpty(stringTrim(parent)) {
-      if stringContains(child, "&") { return stringTrim(stringReplace(child, "&", "")) }
-      return child
+      let (stripped, replaced) = replaceAmpersandOutsideQuotes(child, with: "")
+      return replaced ? stringTrim(stripped) : child
     }
     if stringIsEmpty(child) { return parent }
 
@@ -80,8 +122,9 @@ extension CSSOM {
     if parents.count <= 1 && children.count <= 1 {
       let trimmedParent = stringTrim(parent)
       let trimmedChild = stringTrim(child)
-      if stringContains(trimmedChild, "&") {
-        return stringReplace(trimmedChild, "&", trimmedParent)
+      let (expanded, replaced) = replaceAmpersandOutsideQuotes(trimmedChild, with: trimmedParent)
+      if replaced {
+        return expanded
       }
       if stringStartsWith(trimmedChild, " ") || stringStartsWith(trimmedChild, ":")
         || stringStartsWith(trimmedChild, ">") || stringStartsWith(trimmedChild, "+")

@@ -402,7 +402,7 @@ extension DOM {
 
       open func scrollBy(x: Double, y: Double) { element_scrollBy(id, x, y) }
 
-      open func scrollTo(x: Double, y: Double) { element_scrollTo(id, x, y) }
+      open func scrollTo(x: Double, y: Double, behavior: Int32 = 0) { element_scrollTo(id, x, y, behavior) }
 
       public var tagName: String {
         let bufferSize = 64
@@ -573,7 +573,7 @@ extension DOM {
   func element_scrollBy(_ elementID: Int32, _ x: Double, _ y: Double)
 
   @_extern(wasm, module: "env", name: "element_scrollTo")
-  func element_scrollTo(_ elementID: Int32, _ x: Double, _ y: Double)
+  func element_scrollTo(_ elementID: Int32, _ x: Double, _ y: Double, _ behavior: Int32)
 
   @_extern(wasm, module: "env", name: "element_getScrollHeight")
   func element_getScrollHeight(_ elementID: Int32) -> Double

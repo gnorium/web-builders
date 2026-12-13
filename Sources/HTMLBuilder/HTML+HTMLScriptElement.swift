@@ -16,6 +16,11 @@ extension HTML {
       super.init("script") { Self.sanitizeScriptNodes(content()) }
     }
 
+    public override func callAsFunction(@HTMLBuilder content: () -> [DOM.Node]) -> Self {
+      self.children = Self.sanitizeScriptNodes(content())
+      return self
+    }
+
     private static func sanitizeScriptNodes(_ nodes: [DOM.Node]) -> [DOM.Node] {
       nodes.map { node in
         if let text = node as? DOM.Text {
