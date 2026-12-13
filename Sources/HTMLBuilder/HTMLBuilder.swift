@@ -109,15 +109,7 @@ public struct HTMLBuilder {
 
   /// Helper for generating raw HTML strings.
   public static func render(@HTMLBuilder _ content: () -> [DOM.Node]) -> String {
-    let items = content()
-    var result = ""
-    for (index, item) in items.enumerated() {
-      result = "\(result)\(item.render(indent: 0))"
-      if index < items.count - 1 {
-        result = "\(result)\n"
-      }
-    }
-    return result
+    DOM.DocumentFragment(content()).render(indent: 0)
   }
 }
 

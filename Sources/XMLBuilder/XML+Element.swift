@@ -17,34 +17,76 @@ extension XML {
     }
 
     public func addingAttribute(_ key: String, _ value: String) -> Self {
+      attributes.removeAll { stringEquals($0.0, key) }
       attributes.append((key, value))
       return self
     }
 
     public func render(indent: Int = 0) -> String {
+      render(indent: indent, extraAttributes: [])
+    }
+
+    func render(indent: Int, extraAttributes: [(String, String)]) -> String {
       let ind = stringRepeating(" ", count: indent * 2)
-      let attrStr = attributeString()
+      let attrStr = attributeString(extraAttributes: extraAttributes)
       if let t = text, !stringIsEmpty(t), children.isEmpty {
         return "\(ind)<\(name)\(attrStr)>\(xmlEscape(t))</\(name)>"
       }
-      var s = "\(ind)<\(name)\(attrStr)>"
-      if let t = text { s += xmlEscape(t) }
-      if !children.isEmpty {
-        s += "\n"
-        s += stringJoin(children.map { $0.render(indent: indent + 1) }, separator: "\n")
-        s += "\n\(ind)"
+      var hasTextChild = false
+      for child in children {
+        if child is XML.Text {
+          hasTextChild = true
+          break
+        }
       }
-      s += "</\(name)>"
-      return s
+      if hasTextChild {
+        var inner = StringBuffer()
+        if let t = text { inner.append(xmlEscape(t)) }
+        for child in children {
+          inner.append(child.render(indent: 0))
+        }
+        return "\(ind)<\(name)\(attrStr)>\(inner.build())</\(name)>"
+      }
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("<")
+      out.append(name)
+      out.append(attrStr)
+      out.append(">")
+      if let t = text { out.append(xmlEscape(t)) }
+      if !children.isEmpty {
+        out.append("\n")
+        for (idx, child) in children.enumerated() {
+          if idx > 0 { out.append("\n") }
+          out.append(child.render(indent: indent + 1))
+        }
+        out.append("\n")
+        out.append(ind)
+      }
+      out.append("</")
+      out.append(name)
+      out.append(">")
+      return out.build()
     }
 
-    func attributeString() -> String {
-      guard !attributes.isEmpty else { return "" }
-      var result = ""
+    func attributeString(extraAttributes: [(String, String)] = []) -> String {
+      guard !attributes.isEmpty || !extraAttributes.isEmpty else { return "" }
+      var result = StringBuffer()
       for (key, value) in attributes {
-        result = "\(result) \(key)=\"\(xmlEscape(value))\""
+        result.append(" ")
+        result.append(key)
+        result.append("=\"")
+        result.append(xmlEscape(value))
+        result.append("\"")
       }
-      return result
+      for (key, value) in extraAttributes {
+        result.append(" ")
+        result.append(key)
+        result.append("=\"")
+        result.append(xmlEscape(value))
+        result.append("\"")
+      }
+      return result.build()
     }
 
     func xmlEscape(_ s: String) -> String {

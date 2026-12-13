@@ -15,11 +15,15 @@ extension CSSOM {
     public override var type: UInt16 { 4 }
 
     public override var cssText: String {
+      renderFlattened(prefix: "")
+    }
+
+    public override func renderFlattened(prefix: String) -> String {
       let items = cssRules.items
       if items.isEmpty { return "" }
       var parts: [String] = []
       for rule in items {
-        let text = rule.cssText
+        let text = rule.renderFlattened(prefix: prefix)
         if !stringIsEmpty(text) {
           parts.append(CSSOM.indentLines(text))
         }

@@ -7,13 +7,25 @@ extension HTML {
   public class HTMLScriptElement: HTMLElement, @unchecked Sendable {
     public init(_ text: String? = nil) {
       super.init("script") {
-        if let text = text { return [DOM.Text(text, isRaw: true)] }
+        if let text = text { return [DOM.Text(scriptSafeRawJS(text), isRaw: true)] }
         return []
       }
     }
 
     public init(@HTMLBuilder content: () -> [DOM.Node]) {
-      super.init("script") { content() }
+      super.init("script") { Self.sanitizeScriptNodes(content()) }
+    }
+
+    private static func sanitizeScriptNodes(_ nodes: [DOM.Node]) -> [DOM.Node] {
+      nodes.map { node in
+        if let text = node as? DOM.Text {
+          return DOM.Text(scriptSafeRawJS(text.content), isRaw: true)
+        }
+        if let fragment = node as? DOM.DocumentFragment {
+          return DOM.DocumentFragment(sanitizeScriptNodes(fragment.children))
+        }
+        return node
+      }
     }
 
     public override init(id: Int32) {

@@ -32,18 +32,18 @@ public enum ALTOBuilder {
       ])
       for (li, line) in page.textLines.enumerated() {
         let textBlock = XML.Element(name: "TextBlock", attributes: [
-          ("ID", "tb_\(li + 1)"),
+          ("ID", "p\(i + 1)_tb_\(li + 1)"),
           ("HPOS", intToString(line.hpos)), ("VPOS", intToString(line.vpos)),
           ("WIDTH", intToString(line.width)), ("HEIGHT", intToString(line.height)),
         ])
         let textLine = XML.Element(name: "TextLine", attributes: [
-          ("ID", "tl_\(li + 1)"),
+          ("ID", "p\(i + 1)_tl_\(li + 1)"),
           ("HPOS", intToString(line.hpos)), ("VPOS", intToString(line.vpos)),
           ("WIDTH", intToString(line.width)), ("HEIGHT", intToString(line.height)),
         ])
         for (wi, s) in line.strings.enumerated() {
           let str = XML.Element(name: "String", attributes: [
-            ("ID", "s_\(li + 1)_\(wi + 1)"),
+            ("ID", "p\(i + 1)_s_\(li + 1)_\(wi + 1)"),
             ("CONTENT", s.content),
             ("HPOS", intToString(s.hpos)), ("VPOS", intToString(s.vpos)),
             ("WIDTH", intToString(s.width)), ("HEIGHT", intToString(s.height)),

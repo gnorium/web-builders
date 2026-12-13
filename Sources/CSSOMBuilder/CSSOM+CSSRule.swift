@@ -8,5 +8,11 @@ extension CSSOM {
     open var type: UInt16 { 0 }
 
     public init() {}
+
+    /// Renders this rule with an enclosing selector `prefix` applied to any
+    /// nested selector rules (including those nested inside `@media` / `@container`).
+    open func renderFlattened(prefix: String) -> String {
+      cssText
+    }
   }
 }

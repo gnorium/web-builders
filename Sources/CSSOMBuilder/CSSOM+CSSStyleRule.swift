@@ -38,7 +38,7 @@ extension CSSOM {
     /// each nested rule's selector onto `prefix` (the resolved parent selector).
     /// E.g. `pseudoClass(.checked) { nextSibling(".checkbox-icon") { … } }` →
     /// `<prefix>:checked + .checkbox-icon { … }`.
-    public func renderFlattened(prefix: String) -> String {
+    public override func renderFlattened(prefix: String) -> String {
       let full: String
       if stringIsEmpty(prefix) || isPrefixed {
         full = selectorText
@@ -55,13 +55,8 @@ extension CSSOM {
         parts.append("\(full) {\n\(decls)}")
       }
       for rule in nestedRules {
-        if let styleRule = rule as? CSSOM.CSSStyleRule {
-          let text = styleRule.renderFlattened(prefix: full)
-          if !stringIsEmpty(text) { parts.append(text) }
-        } else {
-          let text = rule.cssText
-          if !stringIsEmpty(text) { parts.append(text) }
-        }
+        let text = rule.renderFlattened(prefix: full)
+        if !stringIsEmpty(text) { parts.append(text) }
       }
       return stringJoin(parts, separator: "\n\n")
     }

@@ -8,19 +8,22 @@ extension HTML {
   public class HTMLStyleElement: HTMLElement, @unchecked Sendable {
     public init(_ text: String? = nil) {
       super.init("style") {
-        if let text = text { return [DOM.Text(text, isRaw: true)] }
+        if let text = text { return [DOM.Text(styleSafeCSS(text), isRaw: true)] }
         return []
       }
     }
 
     public init(@CSSBuilder content: () -> [CSSOM.CSSRule]) {
       let rules = content()
-      var css = ""
+      var css = StringBuffer()
       for rule in rules {
         let text = rule.cssText
-        if !stringIsEmpty(text) { css = "\(css)\(text)\n" }
+        if !stringIsEmpty(text) {
+          css.append(text)
+          css.append("\n")
+        }
       }
-      super.init("style") { [DOM.Text(css, isRaw: true)] }
+      super.init("style") { [DOM.Text(styleSafeCSS(css.build()), isRaw: true)] }
     }
 
     public override init(id: Int32) {

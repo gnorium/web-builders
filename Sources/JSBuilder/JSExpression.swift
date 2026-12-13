@@ -41,20 +41,80 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .identifier(let name):
       return name
     case .number(let n):
-      // Remove .0 suffix for whole numbers
-      if n.truncatingRemainder(dividingBy: 1) == 0 {
-        return intToString(Int(n))
-      }
+      if n.isNaN { return "NaN" }
+      if n.isInfinite { return n > 0 ? "Infinity" : "-Infinity" }
       return doubleToString(n)
     case .string(let s):
       return "\"\(scriptSafeJSON(jsonEscapeString(s)))\""
     case .templateLiteral(let template, let interpolations):
-      // Template literal: `text ${expr} more text`
-      var result = "`\(template)"
+      // Single-pass placeholder substitution so interpolated JS is never re-scanned
+      // and static segments escape backticks, backslashes, `${`, `<`, `>`, and LS/PS.
+      var replacements: [([UInt8], String)] = []
       for (placeholder, expr) in interpolations {
-        result = stringReplace(result, placeholder, "${\(expr.render(indent: indent))}")
+        let pBytes = Array(placeholder.utf8)
+        guard !pBytes.isEmpty else { continue }
+        replacements.append((pBytes, "${\(expr.render(indent: indent))}"))
       }
-      return "\(result)`"
+      let bytes = Array(template.utf8)
+      var out: [UInt8] = [0x60]  // '`'
+      out.reserveCapacity(bytes.count + 16)
+      var i = 0
+      while i < bytes.count {
+        var matchedIndex = -1
+        var matchedLen = 0
+        for (idx, item) in replacements.enumerated() {
+          let pBytes = item.0
+          if pBytes.count > matchedLen && i + pBytes.count <= bytes.count {
+            var eq = true
+            for k in 0..<pBytes.count {
+              if bytes[i + k] != pBytes[k] {
+                eq = false
+                break
+              }
+            }
+            if eq {
+              matchedIndex = idx
+              matchedLen = pBytes.count
+            }
+          }
+        }
+        if matchedIndex >= 0 {
+          out.append(contentsOf: replacements[matchedIndex].1.utf8)
+          i += matchedLen
+          continue
+        }
+        let b = bytes[i]
+        switch b {
+        case 0x60:  // '`' -> '\`'
+          out.append(0x5C)
+          out.append(0x60)
+          i += 1
+        case 0x5C:  // '\' -> '\\'
+          out.append(0x5C)
+          out.append(0x5C)
+          i += 1
+        case 0x24 where i + 1 < bytes.count && bytes[i + 1] == 0x7B:  // '${' -> '\${'
+          out.append(0x5C)
+          out.append(0x24)
+          out.append(0x7B)
+          i += 2
+        case 0x3C:  // '<' -> '\u003c'
+          out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x63])
+          i += 1
+        case 0x3E:  // '>' -> '\u003e'
+          out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x65])
+          i += 1
+        case 0xE2 where i + 2 < bytes.count && bytes[i + 1] == 0x80
+          && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9):
+          out.append(contentsOf: [0x5C, 0x75, 0x32, 0x30, 0x32, bytes[i + 2] == 0xA8 ? 0x38 : 0x39])
+          i += 3
+        default:
+          out.append(b)
+          i += 1
+        }
+      }
+      out.append(0x60)  // '`'
+      return String(decoding: out, as: UTF8.self)
     case .bool(let b):
       return b ? "true" : "false"
     case .null:
@@ -71,7 +131,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .object(let props):
       var pairs = ""
       for (index, prop) in props.enumerated() {
-        pairs = "\(pairs)\(prop.0): \(prop.1.render(indent: indent))"
+        pairs = "\(pairs)\(jsObjectKey(prop.0)): \(prop.1.render(indent: indent))"
         if index < props.count - 1 {
           pairs = "\(pairs), "
         }
@@ -86,6 +146,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       var result = "{\n"
       for (index, prop) in props.enumerated() {
         let key = prop.0
+        let renderedKey = jsObjectKey(key)
         let value = prop.1
         // For arrow/anonymous functions, use ES6 method shorthand
         if case .arrowFunction(let params, let body) = value {
@@ -105,7 +166,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
               bodyCode = "\(bodyCode)\n"
             }
           }
-          result = "\(result)\(innerInd)\(key)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
+          result = "\(result)\(innerInd)\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
         } else if case .anonymousFunction(let params, let body) = value {
           var paramNames: [String] = []
           for param in params {
@@ -123,7 +184,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
               bodyCode = "\(bodyCode)\n"
             }
           }
-          result = "\(result)\(innerInd)\(key)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
+          result = "\(result)\(innerInd)\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
         } else if case .methodShorthand(let params, let body) = value {
           var paramNames: [String] = []
           for param in params {
@@ -141,17 +202,14 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
               bodyCode = "\(bodyCode)\n"
             }
           }
-          result = "\(result)\(innerInd)\(key)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
-        } else if case .identifier(let name) = value, stringEquals(name, key) {
-          // ES6 property shorthand: when key and value are the same identifier
+          result = "\(result)\(innerInd)\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
+        } else if case .identifier(let name) = value, isJSIdentifier(key), stringEquals(name, key) {
+          // ES6 property shorthand: when key and value are the same valid identifier
           result = "\(result)\(innerInd)\(key)"
         } else {
           // For other values, render with indent context (we're at indent + 1 inside the object)
           let rendered = value.render(indent: indent + 1)
-          // Quote key if it contains special characters (like hyphens or spaces)
-          let needsQuoting = stringContains(key, "-") || stringContains(key, " ")
-          let quotedKey = needsQuoting ? "\"\(scriptSafeJSON(jsonEscapeString(key)))\"" : key
-          result = "\(result)\(innerInd)\(quotedKey): \(rendered)"
+          result = "\(result)\(innerInd)\(renderedKey): \(rendered)"
         }
         // Add comma and newline (except for last item)
         if index < props.count - 1 {
@@ -294,6 +352,32 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       return "await \(expr.render(indent: indent))"
     }
   }
+}
+
+private func isJSIdentifier(_ s: String) -> Bool {
+  let bytes = Array(s.utf8)
+  guard !bytes.isEmpty else { return false }
+  let first = bytes[0]
+  let firstOK = (first >= 0x41 && first <= 0x5A)  // A-Z
+    || (first >= 0x61 && first <= 0x7A)  // a-z
+    || first == 0x5F  // _
+    || first == 0x24  // $
+  guard firstOK else { return false }
+  var i = 1
+  while i < bytes.count {
+    let b = bytes[i]
+    let ok = (b >= 0x41 && b <= 0x5A)
+      || (b >= 0x61 && b <= 0x7A)
+      || (b >= 0x30 && b <= 0x39)
+      || b == 0x5F || b == 0x24
+    if !ok { return false }
+    i += 1
+  }
+  return true
+}
+
+private func jsObjectKey(_ key: String) -> String {
+  isJSIdentifier(key) ? key : "\"\(scriptSafeJSON(jsonEscapeString(key)))\""
 }
 
 // MARK: - JSExpression Helpers

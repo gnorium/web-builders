@@ -179,32 +179,36 @@ extension DOM {
         }
       }
       if inline || hasTextChild {
-        var inner = ""
-        for child in children { inner = "\(inner)\(child.render(indent: 0))" }
-        return "\(ind)\(open)\(inner)\(close)"
+        var inner = StringBuffer()
+        for child in children { inner.append(child.render(indent: 0)) }
+        return "\(ind)\(open)\(inner.build())\(close)"
       }
-      var inner = ""
+      var inner = StringBuffer()
       var actualCount = 0
       for child in children {
         let rendered = child.render(indent: indent + 1)
         if !stringIsEmpty(rendered) {
-          if actualCount > 0 { inner = "\(inner)\n" }
-          inner = "\(inner)\(rendered)"
+          if actualCount > 0 { inner.append("\n") }
+          inner.append(rendered)
           actualCount += 1
         }
       }
       if actualCount == 0 { return "\(ind)\(open)\(close)" }
-      return "\(ind)\(open)\n\(inner)\n\(ind)\(close)"
+      return "\(ind)\(open)\n\(inner.build())\n\(ind)\(close)"
     }
     #endif
 
     private func buildAttributes(_ attrs: [(String, String)]) -> String {
       guard !attrs.isEmpty else { return "" }
-      var result = ""
+      var result = StringBuffer()
       for attr in attrs {
-        result = "\(result) \(attr.0)=\"\(escapeHTMLAttributeValue(attr.1))\""
+        result.append(" ")
+        result.append(attr.0)
+        result.append("=\"")
+        result.append(escapeHTMLAttributeValue(attr.1))
+        result.append("\"")
       }
-      return result
+      return result.build()
     }
 
     public override var nodeType: HTML.NodeType { .elementNode }
@@ -423,7 +427,7 @@ extension DOM {
             let initialSize = 1024 * 4
             var currentBuffer = UnsafeMutablePointer<Int8>.allocate(capacity: initialSize + 1)
             var len = element_getAttribute(id, pointer, nameLen, currentBuffer, Int32(initialSize))
-            if len < 0 {
+            if len < -1 {
               currentBuffer.deallocate()
               let neededSize = Int(-len) + 16
               currentBuffer = UnsafeMutablePointer<Int8>.allocate(capacity: neededSize)

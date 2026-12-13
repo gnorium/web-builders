@@ -127,9 +127,9 @@ public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName,
 
 public func attribute(_ name: String) -> String { "[\(name)]" }
 public func attribute(_ name: HTMLAttributeName) -> String { "[\(name.rawValue)]" }
-public func attribute(_ name: String, _ value: String) -> String { "[\(name)=\"\(value)\"]" }
+public func attribute(_ name: String, _ value: String) -> String { "[\(name)=\"\(cssEscapeString(value))\"]" }
 public func attribute(_ name: HTMLAttributeName, _ value: Bool) -> String { "[\(name.rawValue)=\"\(value ? "true" : "false")\"]" }
-public func attribute(_ name: HTMLAttributeName, _ value: String) -> String { "[\(name.rawValue)=\"\(value)\"]" }
+public func attribute(_ name: HTMLAttributeName, _ value: String) -> String { "[\(name.rawValue)=\"\(cssEscapeString(value))\"]" }
 public func attribute(_ name: String, _ value: CSS.ColorScheme) -> String { "[\(name)=\"\(value.rawValue)\"]" }
 
 public func attribute(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
@@ -143,13 +143,13 @@ public func attribute(_ name: HTMLAttributeName, @CSSBuilder _ content: () -> CS
 public func attribute(
   _ name: String, _ value: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration
 ) -> CSSOM.CSSStyleRule {
-  CSSOM.CSSStyleRule("[\(name)=\"\(value)\"]", style: content())
+  CSSOM.CSSStyleRule("[\(name)=\"\(cssEscapeString(value))\"]", style: content())
 }
 
 public func attribute(
   _ name: HTMLAttributeName, _ value: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration
 ) -> CSSOM.CSSStyleRule {
-  CSSOM.CSSStyleRule("[\(name.rawValue)=\"\(value)\"]", style: content())
+  CSSOM.CSSStyleRule("[\(name.rawValue)=\"\(cssEscapeString(value))\"]", style: content())
 }
 
 public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {

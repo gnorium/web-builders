@@ -82,7 +82,39 @@ public indirect enum JSStatement: JSContent {
       if stringIsEmpty(text) {
         return ""
       }
-      return "\(ind)// \(text)"
+      // Split on all JS LineTerminators (LF, CRLF, CR, U+2028, U+2029) and neutralize
+      // `</script` / `<!--` so comment text cannot inject code or close `<script>`.
+      let safe = scriptSafeRawJS(text)
+      let bytes = Array(safe.utf8)
+      var lines: [String] = []
+      var start = 0
+      var i = 0
+      while i < bytes.count {
+        let b = bytes[i]
+        if b == 0x0D {  // CR or CRLF
+          lines.append(String(decoding: bytes[start..<i], as: UTF8.self))
+          i += (i + 1 < bytes.count && bytes[i + 1] == 0x0A) ? 2 : 1
+          start = i
+        } else if b == 0x0A {  // LF
+          lines.append(String(decoding: bytes[start..<i], as: UTF8.self))
+          i += 1
+          start = i
+        } else if b == 0xE2 && i + 2 < bytes.count && bytes[i + 1] == 0x80
+          && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9)
+        {  // U+2028 / U+2029
+          lines.append(String(decoding: bytes[start..<i], as: UTF8.self))
+          i += 3
+          start = i
+        } else {
+          i += 1
+        }
+      }
+      lines.append(String(decoding: bytes[start..<bytes.count], as: UTF8.self))
+      var rendered: [String] = []
+      for line in lines {
+        rendered.append(stringIsEmpty(line) ? "\(ind)//" : "\(ind)// \(line)")
+      }
+      return stringJoin(rendered, separator: "\n")
 
     case .block(let statements):
       var result = ""

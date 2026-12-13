@@ -1,4 +1,5 @@
 import DOMBuilder
+import EmbeddedSwiftUtilities
 import WebTypes
 import XMLBuilder
 
@@ -16,12 +17,30 @@ extension SVG.SVGSVGElement {
 
 private func domToXML(_ element: DOM.Element) -> XML.Element {
   let xmlEl = XML.Element(name: element.tag, attributes: element.attributes)
-  for child in element.children {
-    if let el = child as? DOM.Element {
-      xmlEl.children.append(domToXML(el))
-    } else if let text = child as? DOM.Text {
-      xmlEl.text = (xmlEl.text ?? "") + text.content
+  var converted: [XML.Element] = []
+  var hasElementChild = false
+  func collect(_ nodes: [DOM.Node]) {
+    for child in nodes {
+      if let fragment = child as? DOM.DocumentFragment {
+        collect(fragment.children)
+      } else if let el = child as? DOM.Element {
+        hasElementChild = true
+        converted.append(domToXML(el))
+      } else if let text = child as? DOM.Text {
+        converted.append(XML.Text(text.content))
+      }
     }
+  }
+  collect(element.children)
+  if !hasElementChild {
+    var combined = StringBuffer()
+    for item in converted {
+      if let t = item.text { combined.append(t) }
+    }
+    let text = combined.build()
+    if !stringIsEmpty(text) { xmlEl.text = text }
+  } else {
+    xmlEl.children = converted
   }
   return xmlEl
 }

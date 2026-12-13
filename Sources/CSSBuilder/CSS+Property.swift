@@ -2306,38 +2306,49 @@ public func content(_ value: String) -> CSS.Property {
 // CSSContent content with counter() function
 public func content(_ counter: CSS.Counter, _ suffix: String = "") -> CSS.Property {
   let value =
-    stringIsEmpty(suffix) ? "counter(\(counter.name))" : "counter(\(counter.name)) \"\(suffix)\""
+    stringIsEmpty(suffix)
+    ? "counter(\(counter.name))"
+    : "counter(\(counter.name)) \"\(cssEscapeString(suffix))\""
   return CSS.Property("content", value)
 }
 
 public func content(_ c1: CSS.Counter, _ s1: String, _ c2: CSS.Counter, _ s2: String)
   -> CSS.Property
 {
-  let value = "counter(\(c1.name)) \"\(s1)\" counter(\(c2.name)) \"\(s2)\""
+  let value =
+    "counter(\(c1.name)) \"\(cssEscapeString(s1))\" counter(\(c2.name)) \"\(cssEscapeString(s2))\""
   return CSS.Property("content", value)
 }
 
 public func content(_ c: CSS.Counters, _ s: String) -> CSS.Property {
-  let value = "counters(\(c.name), \"\(c.delimiter)\") \"\(s)\""
+  let value = "counters(\(c.name), \"\(cssEscapeString(c.delimiter))\") \"\(cssEscapeString(s))\""
   return CSS.Property("content", value)
 }
 
 public func content(_ items: CSS.ContentList...) -> CSS.Property {
-  var results = ""
+  var results = StringBuffer()
   for (index, item) in items.enumerated() {
     switch item {
     case .counter(let counter):
-      results = "\(results)counter(\(counter.name))"
+      results.append("counter(")
+      results.append(counter.name)
+      results.append(")")
     case .counters(let counters):
-      results = "\(results)counters(\(counters.name), \"\(counters.delimiter)\")"
+      results.append("counters(")
+      results.append(counters.name)
+      results.append(", \"")
+      results.append(cssEscapeString(counters.delimiter))
+      results.append("\")")
     case .string(let str):
-      results = "\(results)\"\(str)\""
+      results.append("\"")
+      results.append(cssEscapeString(str))
+      results.append("\"")
     }
     if index < items.count - 1 {
-      results = "\(results) "
+      results.append(" ")
     }
   }
-  return CSS.Property("content", results)
+  return CSS.Property("content", results.build())
 }
 
 public func counter(_ name: String) -> CSS.Counter {

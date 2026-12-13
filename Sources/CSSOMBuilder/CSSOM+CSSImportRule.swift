@@ -16,7 +16,7 @@ extension CSSOM {
 
     public override var cssText: String {
       let mediaSuffix = stringIsEmpty(media.mediaText) ? "" : " \(media.mediaText)"
-      return "@import \"\(href)\"\(mediaSuffix);"
+      return "@import \"\(cssEscapeString(href))\"\(mediaSuffix);"
     }
   }
 }
