@@ -43,7 +43,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .number(let n):
       if n.isNaN { return "NaN" }
       if n.isInfinite { return n > 0 ? "Infinity" : "-Infinity" }
-      return doubleToString(n)
+      return jsonDoubleToString(n)
     case .string(let s):
       return "\"\(scriptSafeJSON(jsonEscapeString(s)))\""
     case .templateLiteral(let template, let interpolations):
