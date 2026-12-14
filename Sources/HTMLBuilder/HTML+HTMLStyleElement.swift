@@ -30,15 +30,31 @@ extension HTML {
     }
 
     private static func sanitizeStyleNodes(_ nodes: [DOM.Node]) -> [DOM.Node] {
-      nodes.map { node in
-        if let text = node as? DOM.Text {
-          return DOM.Text(styleSafeCSS(text.content), isRaw: true)
-        }
-        if let fragment = node as? DOM.DocumentFragment {
-          return DOM.DocumentFragment(sanitizeStyleNodes(fragment.children))
-        }
-        return node
+      var out: [DOM.Node] = []
+      var pending = StringBuffer()
+      var hasPending = false
+      func flush() {
+        guard hasPending else { return }
+        out.append(DOM.Text(styleSafeCSS(pending.build()), isRaw: true))
+        pending = StringBuffer()
+        hasPending = false
       }
+      func visit(_ list: [DOM.Node]) {
+        for node in list {
+          if let text = node as? DOM.Text {
+            pending.append(text.content)
+            hasPending = true
+          } else if let fragment = node as? DOM.DocumentFragment {
+            visit(fragment.children)
+          } else {
+            flush()
+            out.append(node)
+          }
+        }
+      }
+      visit(nodes)
+      flush()
+      return out
     }
 
     public override func callAsFunction(@HTMLBuilder content: () -> [DOM.Node]) -> Self {

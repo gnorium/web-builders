@@ -183,9 +183,19 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     var depth = 0
     var quote: UInt8 = 0
     var escaped = false
+    var inComment = false
     var i = 0
     while i < bytes.count {
       let b = bytes[i]
+      if inComment {
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {  // '*/'
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
       if quote != 0 {
         if escaped {
           escaped = false
@@ -195,6 +205,15 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
           quote = 0
         }
         i += 1
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {  // '/*'
+        inComment = true
+        i += 2
+        continue
+      }
+      if b == 0x5C {  // backslash escape outside string
+        i += 2
         continue
       }
       if b == 0x22 || b == 0x27 {
@@ -209,6 +228,16 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
         }
         i += 2
         while i < bytes.count && bytes[i] == 0x0A { i += 1 }
+        start = i
+        continue
+      } else if depth == 0 && b == 0x0D && i + 3 < bytes.count
+        && bytes[i + 1] == 0x0A && bytes[i + 2] == 0x0D && bytes[i + 3] == 0x0A
+      {
+        if i > start {
+          out.append(String(decoding: bytes[start..<i], as: UTF8.self))
+        }
+        i += 4
+        while i + 1 < bytes.count && bytes[i] == 0x0D && bytes[i + 1] == 0x0A { i += 2 }
         start = i
         continue
       }

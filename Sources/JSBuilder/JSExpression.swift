@@ -148,26 +148,9 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
         let key = prop.0
         let renderedKey = jsObjectKey(key)
         let value = prop.1
-        // For arrow/anonymous functions, use ES6 method shorthand
-        if case .arrowFunction(let params, let body) = value {
-          var paramNames: [String] = []
-          for param in params {
-            if case .identifier(let name) = param.expression {
-              paramNames.append(name)
-            } else {
-              paramNames.append(param.expression.build())
-            }
-          }
-          let paramList = paramNames.joinedString(separator: ", ")
-          var bodyCode = ""
-          for (bIndex, stmt) in body.enumerated() {
-            bodyCode = "\(bodyCode)\(stmt.render(indent: indent + 2))"
-            if bIndex < body.count - 1 {
-              bodyCode = "\(bodyCode)\n"
-            }
-          }
-          result = "\(result)\(innerInd)\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
-        } else if case .anonymousFunction(let params, let body) = value {
+        // Only anonymous function expressions use ES6 method shorthand; arrow
+        // functions preserve lexical `this` binding and must stay `key: (...) => ...`.
+        if case .anonymousFunction(let params, let body) = value {
           var paramNames: [String] = []
           for param in params {
             if case .identifier(let name) = param.expression {

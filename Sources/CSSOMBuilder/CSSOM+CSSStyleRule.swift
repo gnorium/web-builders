@@ -157,13 +157,30 @@ extension CSSOM {
     var results: [String] = []
     var depth = 0
     var quote: UInt8 = 0
+    var inComment = false
     var start = 0
     var i = 0
     while i < bytes.count {
       let byte = bytes[i]
+      if inComment {
+        if byte == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {  // '*/'
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
       if quote != 0 {
         if byte == 0x5C { i += 2; continue }  // backslash escape
         if byte == quote { quote = 0 }
+      } else if byte == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {  // '/*'
+        inComment = true
+        i += 2
+        continue
+      } else if byte == 0x5C {  // backslash escape in selector identifier
+        i += 2
+        continue
       } else if byte == 0x22 || byte == 0x27 {  // " '
         quote = byte
       } else if byte == 0x28 || byte == 0x5B {  // ( [
