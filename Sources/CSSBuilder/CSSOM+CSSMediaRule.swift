@@ -2,13 +2,25 @@ import CSSOMBuilder
 import EmbeddedSwiftUtilities
 import WebTypes
 
-public func media(_ condition: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
-  CSSOM.CSSMediaRule(condition, rules: content())
-}
+#if CLIENT
+  @inlinable
+  public func media(_ condition: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
+    CSSOM.CSSMediaRule("")
+  }
 
-public func media(_ c1: String, _ c2: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
-  CSSOM.CSSMediaRule("\(c1) and \(c2)", rules: content())
-}
+  @inlinable
+  public func media(_ c1: String, _ c2: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
+    CSSOM.CSSMediaRule("")
+  }
+#else
+  public func media(_ condition: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
+    CSSOM.CSSMediaRule(condition, rules: content())
+  }
+
+  public func media(_ c1: String, _ c2: String, @CSSBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSMediaRule {
+    CSSOM.CSSMediaRule("\(c1) and \(c2)", rules: content())
+  }
+#endif
 
 public func minWidth(_ value: String) -> String { "(min-width: \(value))" }
 public func minWidth(_ value: CSS.Length) -> String { "(min-width: \(value.value))" }

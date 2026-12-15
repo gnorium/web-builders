@@ -30,6 +30,13 @@ extension CSSOM {
   }
 }
 
-public func keyframes(_ name: String, @CSSOMBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSKeyframesRule {
-  CSSOM.CSSKeyframesRule(name, rules: content())
-}
+#if CLIENT
+  @inlinable
+  public func keyframes(_ name: String, @CSSOMBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSKeyframesRule {
+    CSSOM.CSSKeyframesRule("")
+  }
+#else
+  public func keyframes(_ name: String, @CSSOMBuilder _ content: () -> [CSSOM.CSSRule]) -> CSSOM.CSSKeyframesRule {
+    CSSOM.CSSKeyframesRule(name, rules: content())
+  }
+#endif

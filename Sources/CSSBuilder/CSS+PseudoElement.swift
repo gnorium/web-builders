@@ -271,6 +271,11 @@ extension CSS {
 }
 
 // Shared helper functions
+#if CLIENT
+  @inlinable public func pseudoElement(_ pseudoElement: CSS.PseudoElement, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoElement(_ selector: String, _ pseudoElement: CSS.PseudoElement, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoElement(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+#else
 public func pseudoElement(
   _ pseudoElement: CSS.PseudoElement, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration
 ) -> CSSOM.CSSStyleRule {
@@ -288,6 +293,7 @@ public func pseudoElement(_ selector: String, @CSSBuilder _ content: () -> CSSOM
 {
   CSSOM.CSSStyleRule(selector, style: content())
 }
+#endif
 
 public func pseudoElement(_ selector: String, _ pseudoElement: CSS.PseudoElement) -> String {
   "\(selector)\(pseudoElement.rawValue)"

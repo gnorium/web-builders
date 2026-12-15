@@ -4,6 +4,12 @@ import WebTypes
 /// https://drafts.csswg.org/cssom/#the-cssstylerule-interface
 extension CSSOM {
   public final class CSSStyleRule: CSSOM.CSSRule, @unchecked Sendable {
+    #if CLIENT
+      /// Shared sentinel returned by client-stripped CSS rule builders (`selector`,
+      /// `descendant`, etc.). Non-empty `selectorText` ensures `processStyleBlock`
+      /// never mistakes it for an inline-declaration sentinel (`""`).
+      public static let clientIgnored = CSSOM.CSSStyleRule("!")
+    #endif
     public var selectorText: String
     public let style: CSSOM.CSSStyleDeclaration
     public var nestedRules: [CSSOM.CSSRule]

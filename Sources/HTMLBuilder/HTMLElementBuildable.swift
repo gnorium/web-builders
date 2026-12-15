@@ -48,12 +48,17 @@ public func processStyleBlock(
     return stringTrim(joined)
   }
 
-  // 1. If no other rules, build inline style directly and return.
-  if styleRules.count == 0 {
+  // 1. On CLIENT, all static component CSS ships in the prebuilt stylesheet
+  //    bundle (`all.css`) and global rule blocks are never drained—return only
+  //    inline declarations immediately.
+  #if CLIENT
     return (buildInlineStyle(inlineDecl), false)
-  }
+  #else
+    if styleRules.count == 0 {
+      return (buildInlineStyle(inlineDecl), false)
+    }
 
-  // 2. Build selector prefix from class name
+    // 2. Build selector prefix from class name
   let classParts = stringSplit(className, separator: " ")
   var selectorPrefix = ""
   if prefix && !stringIsEmpty(className) {
@@ -167,10 +172,10 @@ public func processStyleBlock(
   // 5. Append to global styles
   if !stringIsEmpty(styleContent) {
     HTMLGlobalStyle.shared.append(styleContent, styleSheet: styleSheet)
-  } else {
   }
 
   return (inlineStyle, !stringIsEmpty(styleContent))
+  #endif
 }
 
 /// Whether `rule` renders to any CSS text: what `processStyleBlock` would

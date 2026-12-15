@@ -25,6 +25,27 @@ private func join(_ selector: String, attached: Bool, combinator: String) -> Str
   return "& \(combinator) \(selector)"
 }
 
+#if CLIENT
+  @inlinable public func selector(_ sel: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, _ s9: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, _ s9: String, _ s10: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, _ t7: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, _ t7: HTML.TagName, _ t8: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, _ t7: HTML.TagName, _ t8: HTML.TagName, _ t9: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @_disfavoredOverload @inlinable public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, _ t7: HTML.TagName, _ t8: HTML.TagName, _ t9: HTML.TagName, _ t10: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+#else
 // MARK: - Selector Overloads (String)
 
 public func selector(_ sel: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
@@ -122,6 +143,7 @@ public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName,
 public func selector(_ t1: HTML.TagName, _ t2: HTML.TagName, _ t3: HTML.TagName, _ t4: HTML.TagName, _ t5: HTML.TagName, _ t6: HTML.TagName, _ t7: HTML.TagName, _ t8: HTML.TagName, _ t9: HTML.TagName, _ t10: HTML.TagName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
   CSSOM.CSSStyleRule("\(t1.value), \(t2.value), \(t3.value), \(t4.value), \(t5.value), \(t6.value), \(t7.value), \(t8.value), \(t9.value), \(t10.value)", style: content())
 }
+#endif
 
 // MARK: - Attribute Selectors
 
@@ -132,6 +154,19 @@ public func attribute(_ name: HTMLAttributeName, _ value: Bool) -> String { "[\(
 public func attribute(_ name: HTMLAttributeName, _ value: String) -> String { "[\(name.rawValue)=\"\(cssEscapeString(value))\"]" }
 public func attribute(_ name: String, _ value: CSS.ColorScheme) -> String { "[\(name)=\"\(value.rawValue)\"]" }
 
+#if CLIENT
+  @inlinable public func attribute(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ name: HTMLAttributeName, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ name: String, _ value: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ name: HTMLAttributeName, _ value: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ pseudoClass: CSS.PseudoClass, _ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ pseudoClass: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ selector: String, _ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ selector: String, _ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, _ p3: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, _ combinator: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, _ c1: String, _ c2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+#else
 public func attribute(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
   CSSOM.CSSStyleRule(selector, style: content())
 }
@@ -179,9 +214,31 @@ public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, _ comb
 public func attribute(_ selector: String, _ pseudoClass: CSS.PseudoClass, _ c1: String, _ c2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
   CSSOM.CSSStyleRule("[\(selector)]\(pseudoClass.rawValue)\(c1)\(c2)", style: content())
 }
+#endif
 
 public func ariaPressed(_ value: Bool) -> String { "aria-pressed=\"\(value ? "true" : "false")\"" }
 
+#if CLIENT
+  @inlinable public func descendant(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, _ s9: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func descendant(_ s1: String, _ s2: String, _ s3: String, _ s4: String, _ s5: String, _ s6: String, _ s7: String, _ s8: String, _ s9: String, _ s10: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func child(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func child(_ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func child(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func nextSibling(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func nextSibling(_ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func nextSibling(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func subsequentSibling(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func subsequentSibling(_ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func subsequentSibling(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+#else
 // MARK: - Combinator Selectors
 
 public func descendant(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
@@ -259,3 +316,4 @@ public func subsequentSibling(_ s1: String, _ s2: String, @CSSBuilder _ content:
 public func subsequentSibling(_ s1: String, _ s2: String, _ s3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule {
   CSSOM.CSSStyleRule("\(join(s1, attached: false, combinator: "~")) ~ \(s2) ~ \(s3)", style: content())
 }
+#endif

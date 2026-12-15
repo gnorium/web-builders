@@ -253,6 +253,18 @@ import WebTypes
 #endif
 
 // Shared helper functions
+#if CLIENT
+  @inlinable public func pseudoClass(_ pseudoClass: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, _ p3: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, _ p3: CSS.PseudoClass, _ p4: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ p1: CSS.PseudoClass, _ p2: String, _ p3: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ p1: CSS.PseudoClass, _ p2: CSS.PseudoClass, _ s1: String, _ s2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ pseudoClass: CSS.PseudoClass, _ combinator: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ pseudoClass: CSS.PseudoClass, _ combinator1: String, _ combinator2: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ pseudoClass: CSS.PseudoClass, _ combinator1: String, _ combinator2: String, _ combinator3: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+  @inlinable public func pseudoClass(_ selector: String, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleRule { .clientIgnored }
+#else
 public func pseudoClass(_ pseudoClass: CSS.PseudoClass, @CSSBuilder _ content: () -> CSSOM.CSSStyleDeclaration)
   -> CSSOM.CSSStyleRule
 {
@@ -318,6 +330,7 @@ public func pseudoClass(_ selector: String, @CSSBuilder _ content: () -> CSSOM.C
 {
   CSSOM.CSSStyleRule(selector, style: content())
 }
+#endif
 
 public func pseudoClass(_ selector: String, _ pseudoClass: CSS.PseudoClass) -> String {
   "\(selector)\(pseudoClass.rawValue)"

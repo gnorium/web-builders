@@ -98,26 +98,28 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   private init() {}
 
   public func append(_ content: String, styleSheet: String? = nil) {
-    synchronized {
-      #if SERVER
-      if let styleSheet, ownersOnly {
-        if !stringIsEmpty(stringTrim(content)), ownersWithRules.insert(styleSheet).inserted,
-          !styleSheetOwners.contains(styleSheet)
-        {
-          styleSheetOwners.append(styleSheet)
+    #if CLIENT
+      return
+    #else
+      synchronized {
+        if let styleSheet, ownersOnly {
+          if !stringIsEmpty(stringTrim(content)), ownersWithRules.insert(styleSheet).inserted,
+            !styleSheetOwners.contains(styleSheet)
+          {
+            styleSheetOwners.append(styleSheet)
+          }
+          return
         }
-        return
-      }
-      if let styleSheet {
-        append(content, to: &styleSheetBlocks[styleSheet, default: []], key: styleSheet)
-        if !styleSheetOwners.contains(styleSheet) {
-          styleSheetOwners.append(styleSheet)
+        if let styleSheet {
+          append(content, to: &styleSheetBlocks[styleSheet, default: []], key: styleSheet)
+          if !styleSheetOwners.contains(styleSheet) {
+            styleSheetOwners.append(styleSheet)
+          }
+          return
         }
-        return
+        append(content, to: &blocks, key: "")
       }
-      #endif
-      append(content, to: &blocks, key: "")
-    }
+    #endif
   }
 
   #if SERVER
