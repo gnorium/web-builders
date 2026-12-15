@@ -238,6 +238,30 @@ extension HTMLElementBuildable {
     addingAttribute("id", value)
   }
 
+  /// Rules for a classed element whose styles are entirely in the emitted
+  /// sheet. Requests need the owner for fragments, and the client already
+  /// has the bundle. Only the stylesheet emitter needs to build the rules.
+  /// Keep inline declarations (including per-instance sizes) in `style`.
+  public func styleSheet(
+    sourceFileID: String = #fileID,
+    @CSSBuilder _ rules: () -> [CSSOM.CSSRule]
+  ) -> Self {
+    #if SERVER
+      let owner = inferredStyleSheetOwner(from: sourceFileID)
+      let collector = HTMLGlobalStyle.shared
+      if collector.collectsOwnersOnly {
+        collector.registerOwner(owner)
+      } else {
+        let (inline, _) = processStyleBlock(
+          cssItems: rules(), prefix: true,
+          className: attributes.first(where: { $0.0 == "class" })?.1 ?? "",
+          existingStyle: nil, styleSheet: owner)
+        precondition(inline.isEmpty, "Use .style for inline declarations in \(sourceFileID)")
+      }
+    #endif
+    return self
+  }
+
   public func style(
     prefix: Bool = true,
     sourceFileID: String = #fileID,
