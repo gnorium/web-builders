@@ -1969,6 +1969,14 @@ public func tableLayout(_ value: CSS.Keyword.Auto) -> CSS.Property {
   CSS.Property("table-layout", value.rawValue)
 }
 
+public func flex(_ value: CSS.Keyword.None) -> CSS.Property {
+  CSS.Property("flex", value.rawValue)
+}
+
+public func flex(_ value: CSS.Keyword.Auto) -> CSS.Property {
+  CSS.Property("flex", value.rawValue)
+}
+
 public func flex(_ value: String) -> CSS.Property {
   CSS.Property("flex", value)
 }
@@ -1995,6 +2003,18 @@ public func flex(_ grow: Double, _ shrink: Double, _ basis: CSS.Percentage) -> C
 
 public func flex(_ grow: Int, _ shrink: Int, _ basis: CSS.Length) -> CSS.Property {
   CSS.Property("flex", "\(grow) \(shrink) \(basis.value)")
+}
+
+public func flex(_ grow: Int, _ shrink: Int, _ basis: CSS.Percentage) -> CSS.Property {
+  CSS.Property("flex", "\(grow) \(shrink) \(basis.value)")
+}
+
+public func flex(_ grow: Int, _ shrink: Int, _ basis: CSS.Keyword.Auto) -> CSS.Property {
+  CSS.Property("flex", "\(grow) \(shrink) \(basis.rawValue)")
+}
+
+public func flex(_ grow: Int, _ shrink: Int, _ basis: Int) -> CSS.Property {
+  CSS.Property("flex", "\(grow) \(shrink) \(basis)")
 }
 
 public func flexGrow(_ value: String) -> CSS.Property {
@@ -6298,6 +6318,10 @@ public func contain(_ value: CSS.Contain) -> CSS.Property {
 
 public func containerType(_ value: CSS.ContainerType) -> CSS.Property {
   CSS.Property("container-type", value.rawValue)
+}
+
+public func containerName(_ value: String) -> CSS.Property {
+  CSS.Property("container-name", value)
 }
 
 public func contentVisibility(_ value: CSS.ContentVisibility) -> CSS.Property {
