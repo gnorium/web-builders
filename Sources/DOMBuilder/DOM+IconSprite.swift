@@ -20,12 +20,14 @@ import WebTypes
     public final class IconSprite: @unchecked Sendable {
       @TaskLocal public static var current: IconSprite?
 
+      private var defs: [(id: String, markup: String)] = []
+      private var defsWritten = 0
       private var symbols: [(id: String, viewBox: String, shapes: String)] = []
       private var ids: Set<String> = []
       private var written = 0
 
-      /// Whether any collected symbols have not been written yet.
-      var hasPending: Bool { written < symbols.count }
+      /// Whether any collected definitions or symbols have not been written yet.
+      var hasPending: Bool { defsWritten < defs.count || written < symbols.count }
 
       /// `node` rendered by `write`, its sprite written before any `<use>`
       /// that references it (at the start of `<body>` for full pages, else at
@@ -62,6 +64,19 @@ import WebTypes
         return out
       }
 
+      /// Registers a reusable SVG definition (such as a `<clipPath>`) emitted
+      /// directly inside `<svg class="icon-sprite">` before any `<symbol>`
+      /// referencing it, so `url(#...)` resolves across `<use>` shadow trees.
+      public func registerDef(id: String, markup: String) {
+        if ids.insert(id).inserted { defs.append((id, markup)) }
+      }
+
+      /// Registers a reusable `<symbol>` under an explicit `id`, emitted once
+      /// per render.
+      public func register(id: String, viewBox: String, shapes: String) {
+        if ids.insert(id).inserted { symbols.append((id, viewBox, shapes)) }
+      }
+
       /// The id of the symbol of these shapes, made the first time.
       func id(viewBox: String, shapes: String) -> String {
         let id = "i" + Self.hash(viewBox + "|" + shapes)
@@ -69,11 +84,15 @@ import WebTypes
         return id
       }
 
-      /// The symbols not yet written, in a box that draws nothing.
+      /// The definitions and symbols not yet written, in a box that draws nothing.
       func writeRest(to out: inout String) {
-        guard written < symbols.count else { return }
+        guard hasPending else { return }
         out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" class=\"icon-sprite\"")
         out.append(" style=\"position:absolute;width:0;height:0;overflow:hidden\">")
+        for def in defs[defsWritten...] {
+          out.append(def.markup)
+        }
+        defsWritten = defs.count
         for symbol in symbols[written...] {
           out.append("<symbol id=\""); out.append(symbol.id); out.append("\"")
           if !symbol.viewBox.isEmpty {
