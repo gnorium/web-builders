@@ -14,6 +14,9 @@ extension SVG {
 }
 
 extension SVG.SVGPolylineElement {
+  public func points(_ coordinates: (Double, Double)...) -> Self {
+    addingAttribute("points", stringJoin(coordinates.map { "\(doubleToString($0.0)),\(doubleToString($0.1))" }, separator: " "))
+  }
   public func points(_ value: String) -> Self { addingAttribute("points", value) }
 }
 

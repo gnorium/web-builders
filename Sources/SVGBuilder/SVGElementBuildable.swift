@@ -42,6 +42,9 @@ extension SVGElementBuildable {
   public func fontSize(_ value: CSS.Length) -> Self { addingAttribute("font-size", value.value) }
   public func fontWeight(_ value: String) -> Self { addingAttribute("font-weight", value) }
   public func fontStyle(_ value: CSS.FontStyle) -> Self { addingAttribute("font-style", value.rawValue) }
+  public func strokeDasharray(_ values: Double...) -> Self {
+    addingAttribute("stroke-dasharray", stringJoin(values.map(doubleToString), separator: " "))
+  }
   public func strokeDasharray(_ value: String) -> Self { addingAttribute("stroke-dasharray", value) }
   public func markerEnd(_ value: String) -> Self { addingAttribute("marker-end", value) }
 

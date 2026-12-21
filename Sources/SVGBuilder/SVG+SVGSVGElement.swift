@@ -64,6 +64,10 @@ extension SVG.SVGSVGElement {
     addingAttribute("height", "\(doubleToString(Double(value)))px")
   }
 
+  public func preserveAspectRatio(_ value: SVG.PreserveAspectRatio) -> Self {
+    addingAttribute("preserveAspectRatio", value.rawValue)
+  }
+
   public func preserveAspectRatio(_ value: String) -> Self {
     addingAttribute("preserveAspectRatio", value)
   }
