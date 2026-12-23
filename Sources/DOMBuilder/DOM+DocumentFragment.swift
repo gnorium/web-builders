@@ -42,12 +42,9 @@ extension DOM {
         super.init(id: id)
       }
       public override func render(indent: Int = 0) -> String {
-        var result = StringBuffer()
-        for (index, node) in children.enumerated() {
-          result.append(node.render(indent: indent))
-          if index < children.count - 1 { result.append("\n") }
-        }
-        return result.build()
+        var bytes: [UInt8] = []
+        appendRenderedHTML(self, to: &bytes)
+        return String(decoding: bytes, as: UTF8.self)
       }
       public override var nodeType: HTML.NodeType { .documentFragmentNode }
     }

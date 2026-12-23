@@ -155,61 +155,94 @@ extension DOM {
 
     #if CLIENT
     public override func render(indent: Int = 0) -> String {
-      #if SERVER
-        let effectiveTag = tag
-      #endif
-      #if CLIENT
-        let effectiveTag = stringIsEmpty(tag) ? tagName : tag
-      #endif
-      let ind = indent > 0 ? stringRepeating("  ", count: indent) : ""
-      let attrString = buildAttributes(attributes)
-      if selfClosing { return "<\(effectiveTag)\(attrString)/>" }
-      let open = "<\(effectiveTag)\(attrString)>"
-      let close = "</\(effectiveTag)>"
-      if children.isEmpty { return "\(ind)\(open)\(close)" }
-      if children.count == 1, let text = children[0] as? Text {
-        let rendered = text.isRaw ? text.content : escapeHTMLTextContent(text.content)
-        return "\(ind)\(open)\(rendered)\(close)"
+      var bytes: [UInt8] = []
+      appendRenderedHTML(self, to: &bytes)
+      return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// The tags that flow inline by default (HTML's phrasing content), matching
+    /// `#if SERVER`'s `phrasing` set without `Set<String>` / `String.==`.
+    private static func isPhrasingTag(_ tag: String) -> Bool {
+      guard let first = tag.utf8.first else { return false }
+      switch first {
+      case 97:  // 'a'
+        return stringEquals(tag, "a") || stringEquals(tag, "abbr")
+      case 98:  // 'b'
+        return stringEquals(tag, "b") || stringEquals(tag, "bdi") || stringEquals(tag, "bdo")
+          || stringEquals(tag, "br") || stringEquals(tag, "button")
+      case 99:  // 'c'
+        return stringEquals(tag, "cite") || stringEquals(tag, "code")
+      case 100:  // 'd'
+        return stringEquals(tag, "data") || stringEquals(tag, "dfn")
+      case 101:  // 'e'
+        return stringEquals(tag, "em")
+      case 105:  // 'i'
+        return stringEquals(tag, "i") || stringEquals(tag, "img") || stringEquals(tag, "input")
+      case 107:  // 'k'
+        return stringEquals(tag, "kbd")
+      case 108:  // 'l'
+        return stringEquals(tag, "label")
+      case 109:  // 'm'
+        return stringEquals(tag, "mark") || stringEquals(tag, "meter")
+      case 111:  // 'o'
+        return stringEquals(tag, "output")
+      case 112:  // 'p'
+        return stringEquals(tag, "progress")
+      case 113:  // 'q'
+        return stringEquals(tag, "q")
+      case 115:  // 's'
+        return stringEquals(tag, "s") || stringEquals(tag, "samp") || stringEquals(tag, "select")
+          || stringEquals(tag, "small") || stringEquals(tag, "span") || stringEquals(tag, "strong")
+          || stringEquals(tag, "sub") || stringEquals(tag, "sup") || stringEquals(tag, "svg")
+      case 116:  // 't'
+        return stringEquals(tag, "textarea") || stringEquals(tag, "time")
+      case 117:  // 'u'
+        return stringEquals(tag, "u")
+      case 118:  // 'v'
+        return stringEquals(tag, "var")
+      case 119:  // 'w'
+        return stringEquals(tag, "wbr")
+      default:
+        return false
       }
-      var hasTextChild = false
-      for child in children {
-        if child is Text {
-          hasTextChild = true
-          break
-        }
+    }
+
+    /// ASCII-lowercases a tag name without pulling in Unicode normalization
+    /// tables (unsafe in Embedded Swift WASM).
+    private static func asciiLowercased(_ value: String) -> String {
+      var hasUpper = false
+      for byte in value.utf8 where byte >= 65 && byte <= 90 {
+        hasUpper = true
+        break
       }
-      if inline || hasTextChild {
-        var inner = StringBuffer()
-        for child in children { inner.append(child.render(indent: 0)) }
-        return "\(ind)\(open)\(inner.build())\(close)"
+      if !hasUpper { return value }
+      var bytes: [UInt8] = []
+      bytes.reserveCapacity(value.utf8.count)
+      for byte in value.utf8 {
+        bytes.append(byte >= 65 && byte <= 90 ? byte + 32 : byte)
       }
-      var inner = StringBuffer()
-      var actualCount = 0
-      for child in children {
-        let rendered = child.render(indent: indent + 1)
-        if !stringIsEmpty(rendered) {
-          if actualCount > 0 { inner.append("\n") }
-          inner.append(rendered)
-          actualCount += 1
-        }
+      return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// The tag name to emit: `element.tag` when built in Swift, or the
+    /// ASCII-lowercased browser `tagName` for hydrated/browser-backed nodes
+    /// (where HTML `Element.tagName` returns uppercase names like `"BUTTON"`).
+    internal static func effectiveTag(of element: Element) -> String {
+      stringIsEmpty(element.tag) ? asciiLowercased(element.tagName) : element.tag
+    }
+
+    static func isPhrasing(_ node: Node) -> Bool {
+      if let element = node as? Element {
+        return isPhrasingTag(asciiLowercased(effectiveTag(of: element)))
       }
-      if actualCount == 0 { return "\(ind)\(open)\(close)" }
-      return "\(ind)\(open)\n\(inner.build())\n\(ind)\(close)"
+      return node is Text || node is DocumentFragment
+    }
+
+    /// Whether the two siblings keep a space between them (matching `#if SERVER`).
+    static func spaced(_ a: Node, _ b: Node) -> Bool {
+      isPhrasing(a) || isPhrasing(b)
     }
     #endif
-
-    private func buildAttributes(_ attrs: [(String, String)]) -> String {
-      guard !attrs.isEmpty else { return "" }
-      var result = StringBuffer()
-      for attr in attrs {
-        result.append(" ")
-        result.append(attr.0)
-        result.append("=\"")
-        result.append(escapeHTMLAttributeValue(attr.1))
-        result.append("\"")
-      }
-      return result.build()
-    }
 
     public override var nodeType: HTML.NodeType { .elementNode }
 
@@ -638,10 +671,7 @@ public func escapeHTMLAttributeValue(_ value: String) -> String {
     appendEscapedHTML(value, quotes: true, to: &out)
     return out
   #else
-    let s1 = stringReplace(value, "&", "&amp;")
-    let s2 = stringReplace(s1, "\"", "&quot;")
-    let s3 = stringReplace(s2, "<", "&lt;")
-    return stringReplace(s3, ">", "&gt;")
+    return escapeHTMLBytes(value, quotes: true)
   #endif
 }
 
@@ -651,11 +681,153 @@ public func escapeHTMLTextContent(_ value: String) -> String {
     appendEscapedHTML(value, quotes: false, to: &out)
     return out
   #else
-    let s1 = stringReplace(value, "&", "&amp;")
-    let s2 = stringReplace(s1, "<", "&lt;")
-    return stringReplace(s2, ">", "&gt;")
+    return escapeHTMLBytes(value, quotes: false)
   #endif
 }
+
+#if !SERVER
+  private func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
+    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && byte == 34) {
+      return true
+    }
+    return false
+  }
+
+  private func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to out: inout [UInt8]) {
+    out.reserveCapacity(out.count + value.utf8.count + (value.utf8.count >> 3) + 16)
+    for byte in value.utf8 {
+      if byte == 38 {
+        out.append(38); out.append(97); out.append(109); out.append(112); out.append(59)  // &amp;
+      } else if byte == 60 {
+        out.append(38); out.append(108); out.append(116); out.append(59)  // &lt;
+      } else if byte == 62 {
+        out.append(38); out.append(103); out.append(116); out.append(59)  // &gt;
+      } else if quotes && byte == 34 {
+        out.append(38); out.append(113); out.append(117); out.append(111); out.append(116); out.append(59)  // &quot;
+      } else {
+        out.append(byte)
+      }
+    }
+  }
+
+  private func escapeHTMLBytes(_ value: String, quotes: Bool) -> String {
+    guard hasHTMLSpecialByte(value, quotes: quotes) else { return value }
+    var bytes: [UInt8] = []
+    appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &bytes)
+    return String(decoding: bytes, as: UTF8.self)
+  }
+
+  /// Appends `value`'s UTF-8 bytes to `out` with `&`, `<`, and `>` (and `"` when
+  /// `quotes` is true) escaped in a single pass with zero intermediate copies.
+  internal func appendEscapedHTMLBytes(_ value: String, quotes: Bool, to out: inout [UInt8]) {
+    if !hasHTMLSpecialByte(value, quotes: quotes) {
+      out.append(contentsOf: value.utf8)
+      return
+    }
+    appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &out)
+  }
+#endif
+
+#if CLIENT
+  private enum RenderFrame {
+    case node(DOM.Node)
+    case space
+    case closeTag(String)
+  }
+
+  /// Appends compact HTML for `root` into `out` iteratively (zero call-stack
+  /// recursion) with single-pass escaping and `#if SERVER`-identical spacing.
+  internal func appendRenderedHTML(_ root: DOM.Node, to out: inout [UInt8]) {
+    var stack: [RenderFrame] = [.node(root)]
+    stack.reserveCapacity(64)
+    while let frame = stack.popLast() {
+      switch frame {
+      case .space:
+        out.append(32)  // ' '
+      case .closeTag(let tag):
+        out.append(60)  // '<'
+        out.append(47)  // '/'
+        out.append(contentsOf: tag.utf8)
+        out.append(62)  // '>'
+      case .node(let node):
+        if let text = node as? DOM.Text {
+          if text.isRaw {
+            out.append(contentsOf: text.content.utf8)
+          } else {
+            appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
+          }
+        } else if let element = node as? DOM.Element {
+          let effectiveTag = DOM.Element.effectiveTag(of: element)
+          out.append(60)  // '<'
+          out.append(contentsOf: effectiveTag.utf8)
+          for attr in element.attributes {
+            out.append(32)  // ' '
+            out.append(contentsOf: attr.0.utf8)
+            out.append(61)  // '='
+            out.append(34)  // '"'
+            appendEscapedHTMLBytes(attr.1, quotes: true, to: &out)
+            out.append(34)  // '"'
+          }
+          if element.selfClosing {
+            out.append(47)  // '/'
+            out.append(62)  // '>'
+          } else {
+            out.append(62)  // '>'
+            let children = element.children
+            if children.isEmpty {
+              out.append(60)  // '<'
+              out.append(47)  // '/'
+              out.append(contentsOf: effectiveTag.utf8)
+              out.append(62)  // '>'
+            } else if children.count == 1, let text = children[0] as? DOM.Text {
+              if text.isRaw {
+                out.append(contentsOf: text.content.utf8)
+              } else {
+                appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
+              }
+              out.append(60)  // '<'
+              out.append(47)  // '/'
+              out.append(contentsOf: effectiveTag.utf8)
+              out.append(62)  // '>'
+            } else {
+              stack.append(.closeTag(effectiveTag))
+              var packed = element.inline
+              if !packed {
+                for child in children {
+                  if child is DOM.Text {
+                    packed = true
+                    break
+                  }
+                }
+              }
+              var i = children.count - 1
+              while i >= 0 {
+                stack.append(.node(children[i]))
+                if !packed && i > 0 && DOM.Element.spaced(children[i - 1], children[i]) {
+                  stack.append(.space)
+                }
+                i -= 1
+              }
+            }
+          }
+        } else if let fragment = node as? DOM.DocumentFragment {
+          let children = fragment.children
+          var i = children.count - 1
+          while i >= 0 {
+            stack.append(.node(children[i]))
+            if i > 0 && DOM.Element.spaced(children[i - 1], children[i]) {
+              stack.append(.space)
+            }
+            i -= 1
+          }
+        } else {
+          let rendered = node.render(indent: 0)
+          out.append(contentsOf: rendered.utf8)
+        }
+      }
+    }
+  }
+#endif
 
 #if SERVER
   /// Appends `value` to `out` with `&`, `<` and `>` (and `"` when `quotes`)
