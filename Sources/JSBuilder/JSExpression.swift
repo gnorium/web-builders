@@ -214,17 +214,17 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       let argList = argStrings.joinedString(separator: ", ")
       return "\(funcName)(\(argList))"
     case .member(let obj, let prop):
-      return "\(obj.build()).\(prop)"
+      return "\(renderMemberReceiver(obj, indent: indent, forDotAccess: true)).\(prop)"
     case .undefined:
       return "undefined"
     case .methodCall(let obj, let method, let args):
       var argStrings: [String] = []
       for arg in args { argStrings.append(arg.render(indent: indent)) }
       let argList = argStrings.joinedString(separator: ", ")
-      return "\(obj.render(indent: indent)).\(method)(\(argList))"
+      return "\(renderMemberReceiver(obj, indent: indent, forDotAccess: true)).\(method)(\(argList))"
     case .methodCallMultiline(let obj, let methods):
       // Multi-line method chain: each method on its own line
-      var result = obj.render(indent: indent)
+      var result = renderMemberReceiver(obj, indent: indent, forDotAccess: true)
       for (method, args) in methods {
         var argStrings: [String] = []
         for arg in args { argStrings.append(arg.render(indent: indent)) }
@@ -233,30 +233,78 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       }
       return result
     case .ternary(let condition, let trueExpr, let falseExpr):
-      // Wrap complex conditions (binary operations) in parentheses for clarity
-      let condStr: String
+      // Parenthesize conditions looser than or equal to ternary (plus binary
+      // conditions for clarity), nested ternaries in the consequent, and any
+      // branch looser than AssignmentExpression (e.g. comma / throw).
+      let condNeedsParens: Bool
       if case .binary = condition {
-        condStr = "(\(condition.render(indent: indent)))"
+        condNeedsParens = true
       } else {
-        condStr = condition.render(indent: indent)
+        condNeedsParens = condition.precedence <= 4
       }
-      return "\(condStr) ? \(trueExpr.render(indent: indent)) : \(falseExpr.render(indent: indent))"
+      let trueNeedsParens: Bool
+      if case .ternary = trueExpr {
+        trueNeedsParens = true
+      } else {
+        trueNeedsParens = trueExpr.precedence < 3
+      }
+      let falseNeedsParens = falseExpr.precedence < 3
+      let condStr = renderWrapped(condition, needsParens: condNeedsParens, indent: indent)
+      let trueStr = renderWrapped(trueExpr, needsParens: trueNeedsParens, indent: indent)
+      let falseStr = renderWrapped(falseExpr, needsParens: falseNeedsParens, indent: indent)
+      return "\(condStr) ? \(trueStr) : \(falseStr)"
     case .binary(let op, let left, let right):
-      let leftStr = left.render(indent: indent)
-      // Wrap ternary expressions on the right side in parentheses for correct precedence
-      let rightStr: String
-      if case .ternary = right {
-        rightStr = "(\(right.render(indent: indent)))"
-      } else {
-        rightStr = right.render(indent: indent)
+      let opPrec = Self.binaryPrecedence(op)
+      let isRightAssoc = stringEquals(op, "**")
+      let isNullishOp = stringEquals(op, "??")
+      let isAndOrOp = stringEquals(op, "&&") || stringEquals(op, "||")
+
+      var leftNeedsParens = left.precedence < opPrec || (isRightAssoc && left.precedence == opPrec)
+      if isRightAssoc {
+        switch left {
+        case .unary, .awaitExpression:
+          leftNeedsParens = true
+        default:
+          break
+        }
       }
+      if (isNullishOp && left.isLogicalAndOr) || (isAndOrOp && left.isNullish) {
+        leftNeedsParens = true
+      }
+
+      var rightNeedsParens = right.precedence < opPrec || (!isRightAssoc && right.precedence == opPrec)
+      if (isNullishOp && right.isLogicalAndOr) || (isAndOrOp && right.isNullish) {
+        rightNeedsParens = true
+      }
+
+      let leftStr = renderWrapped(left, needsParens: leftNeedsParens, indent: indent)
+      let rightStr = renderWrapped(right, needsParens: rightNeedsParens, indent: indent)
       return "\(leftStr) \(op) \(rightStr)"
     case .unary(let op, let expr):
       // Add space after keyword-like unary operators (typeof, void, delete) - Embedded-safe
-      if stringEquals(op, "typeof") || stringEquals(op, "void") || stringEquals(op, "delete") {
-        return "\(op) \(expr.render(indent: indent))"
+      let isKeyword = stringEquals(op, "typeof") || stringEquals(op, "void") || stringEquals(op, "delete")
+      var needsParens = expr.precedence < 16
+      if !needsParens && !isKeyword {
+        if stringEquals(op, "-") {
+          switch expr {
+          case .unary(let innerOp, _):
+            if stringEquals(innerOp, "-") { needsParens = true }
+          case .number(let n):
+            if n < 0 || n.sign == .minus { needsParens = true }
+          default:
+            break
+          }
+        } else if stringEquals(op, "+") {
+          if case .unary(let innerOp, _) = expr, stringEquals(innerOp, "+") {
+            needsParens = true
+          }
+        }
       }
-      return "\(op)\(expr.render(indent: indent))"
+      let operand = renderWrapped(expr, needsParens: needsParens, indent: indent)
+      if isKeyword {
+        return "\(op) \(operand)"
+      }
+      return "\(op)\(operand)"
     case .arrowFunction(let params, let body):
       // Omit parentheses for single parameters (idiomatic style)
       var paramNames: [String] = []
@@ -313,27 +361,115 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       }
       return "(\(paramList)) {\n\(bodyCode)\n\(ind)}"
     case .arrayAccess(let array, let index):
-      return "\(array.render(indent: indent))[\(index.render(indent: indent))]"
+      return "\(renderMemberReceiver(array, indent: indent, forDotAccess: false))[\(index.render(indent: indent))]"
     case .postIncrement(let name):
       return "\(name)++"
     case .postDecrement(let name):
       return "\(name)--"
     case .optionalChain(let obj, let method, let args):
       var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.build()) }
+      for arg in args { argStrings.append(arg.render(indent: indent)) }
       let argList = argStrings.joinedString(separator: ", ")
-      return "\(obj.build())?.\(method)(\(argList))"
+      return "\(renderMemberReceiver(obj, indent: indent, forDotAccess: false))?.\(method)(\(argList))"
     case .nullishCoalesce(let left, let right):
-      return "\(left.render(indent: indent)) ?? \(right.render(indent: indent))"
+      let leftNeedsParens = left.precedence < 5 || left.isLogicalAndOr
+      let rightNeedsParens = right.precedence <= 5 || right.isLogicalAndOr
+      let leftStr = renderWrapped(left, needsParens: leftNeedsParens, indent: indent)
+      let rightStr = renderWrapped(right, needsParens: rightNeedsParens, indent: indent)
+      return "\(leftStr) ?? \(rightStr)"
     case .assign(let left, let right):
-      return "\(left.render(indent: indent)) = \(right.render(indent: indent))"
+      let rightStr = renderWrapped(right, needsParens: right.precedence < 3, indent: indent)
+      return "\(left.render(indent: indent)) = \(rightStr)"
     case .compoundAssign(let op, let left, let right):
-      return "\(left.render(indent: indent)) \(op)= \(right.render(indent: indent))"
+      let rightStr = renderWrapped(right, needsParens: right.precedence < 3, indent: indent)
+      return "\(left.render(indent: indent)) \(op)= \(rightStr)"
     case .throwExpression(let expr):
       return "throw \(expr.render(indent: indent))"
     case .awaitExpression(let expr):
-      return "await \(expr.render(indent: indent))"
+      let operand = renderWrapped(expr, needsParens: expr.precedence < 16, indent: indent)
+      return "await \(operand)"
     }
+  }
+
+  private var precedence: Int {
+    switch self {
+    case .identifier, .number, .string, .templateLiteral, .bool, .null, .undefined,
+      .array, .object, .objectMultiline, .anonymousFunction, .methodShorthand:
+      return 20
+    case .member, .methodCall, .methodCallMultiline, .arrayAccess, .optionalChain, .call, .new:
+      return 19
+    case .postIncrement, .postDecrement:
+      return 17
+    case .unary, .awaitExpression:
+      return 16
+    case .binary(let op, _, _):
+      return Self.binaryPrecedence(op)
+    case .nullishCoalesce:
+      return 5
+    case .ternary:
+      return 4
+    case .assign, .compoundAssign, .arrowFunction:
+      return 3
+    case .throwExpression:
+      return 1
+    }
+  }
+
+  private static func binaryPrecedence(_ op: String) -> Int {
+    if stringEquals(op, "**") { return 15 }
+    if stringEquals(op, "*") || stringEquals(op, "/") || stringEquals(op, "%") { return 14 }
+    if stringEquals(op, "+") || stringEquals(op, "-") { return 13 }
+    if stringEquals(op, "<<") || stringEquals(op, ">>") || stringEquals(op, ">>>") { return 12 }
+    if stringEquals(op, "<") || stringEquals(op, "<=") || stringEquals(op, ">") || stringEquals(op, ">=")
+      || stringEquals(op, "in") || stringEquals(op, "instanceof")
+    {
+      return 11
+    }
+    if stringEquals(op, "==") || stringEquals(op, "!=") || stringEquals(op, "===") || stringEquals(op, "!==") {
+      return 10
+    }
+    if stringEquals(op, "&") { return 9 }
+    if stringEquals(op, "^") { return 8 }
+    if stringEquals(op, "|") { return 7 }
+    if stringEquals(op, "&&") { return 6 }
+    if stringEquals(op, "||") || stringEquals(op, "??") { return 5 }
+    return 1
+  }
+
+  private var isLogicalAndOr: Bool {
+    if case .binary(let op, _, _) = self {
+      return stringEquals(op, "&&") || stringEquals(op, "||")
+    }
+    return false
+  }
+
+  private var isNullish: Bool {
+    switch self {
+    case .nullishCoalesce:
+      return true
+    case .binary(let op, _, _):
+      return stringEquals(op, "??")
+    default:
+      return false
+    }
+  }
+
+  private func renderWrapped(_ expr: JSExpression, needsParens: Bool, indent: Int) -> String {
+    let rendered = expr.render(indent: indent)
+    return needsParens ? "(\(rendered))" : rendered
+  }
+
+  private func renderMemberReceiver(_ obj: JSExpression, indent: Int, forDotAccess: Bool) -> String {
+    let needsParens: Bool
+    switch obj {
+    case .number(let n):
+      needsParens = forDotAccess || n < 0 || n.sign == .minus
+    case .object, .objectMultiline:
+      needsParens = true
+    default:
+      needsParens = obj.precedence < 19
+    }
+    return renderWrapped(obj, needsParens: needsParens, indent: indent)
   }
 }
 

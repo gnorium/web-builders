@@ -52,6 +52,7 @@ let package = Package(
         "CSSOMBuilder",
         "JSBuilder",
         .product(name: "JSONFormat", package: "web-formats"),
+        .product(name: "JSONImportMapFormat", package: "web-formats"),
         .product(name: "JSONLDFormat", package: "web-formats"),
         .product(name: "WebTypes", package: "web-types"),
         .product(name: "EmbeddedSwiftUtilities", package: "embedded-swift-utilities"),
@@ -70,6 +71,8 @@ let package = Package(
       name: "SVGBuilder",
       dependencies: [
         "DOMBuilder",
+        "CSSBuilder",
+        "CSSOMBuilder",
         "HTMLBuilder",
         "XMLBuilder",
         .product(name: "WebTypes", package: "web-types"),

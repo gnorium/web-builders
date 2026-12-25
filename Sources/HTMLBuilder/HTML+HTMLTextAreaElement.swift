@@ -5,6 +5,9 @@ import WebTypes
 
 extension HTML {
   public class HTMLTextAreaElement: HTMLElement, @unchecked Sendable {
+    /// Creates a `<textarea>` element. HTML serialization in `DOM.Element`
+    /// prepends an extra `\n` when the text begins with `\n` or `\r` so HTML5's
+    /// leading-newline strip preserves the exact value on round-trip parsing.
     public init(_ text: String? = nil) {
       super.init("textarea", inline: true) {
         if let text = text { return [DOM.Text(text)] }
