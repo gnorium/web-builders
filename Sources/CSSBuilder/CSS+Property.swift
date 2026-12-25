@@ -3221,7 +3221,7 @@ public func mixBlendMode(_ value: CSS.BlendMode) -> CSS.Property {
 }
 
 public func mixBlendMode(_ value: CSS.MixBlendMode) -> CSS.Property {
-  CSS.Property("mix-blend-mode", value.rawValue)
+  CSS.Property("mix-blend-mode", value.value)
 }
 
 public func textSizeAdjust(_ value: CSS.Keyword.Auto) -> CSS.Property {
@@ -3338,7 +3338,7 @@ public func customProperty(_ name: String, _ value: CSS.BlendMode) -> CSS.Proper
 }
 
 public func customProperty(_ name: String, _ value: CSS.MixBlendMode) -> CSS.Property {
-  CSS.Property(name, value.rawValue)
+  CSS.Property(name, value.value)
 }
 
 public func customProperty(_ name: String, _ value: CSS.Cursor) -> CSS.Property {
