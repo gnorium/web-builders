@@ -94,7 +94,9 @@ import WebTypes
         }
         defsWritten = defs.count
         for symbol in symbols[written...] {
-          out.append("<symbol id=\""); out.append(symbol.id); out.append("\"")
+          out.append("<symbol id=\"")
+          appendEscapedHTML(symbol.id, quotes: true, to: &out)
+          out.append("\"")
           if !symbol.viewBox.isEmpty {
             out.append(" viewBox=\"")
             appendEscapedHTML(symbol.viewBox, quotes: true, to: &out)

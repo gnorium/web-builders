@@ -471,16 +471,28 @@ extension DOM {
       open func scrollTo(x: Double, y: Double, behavior: Int32 = 0) { element_scrollTo(id, x, y, behavior) }
 
       public var tagName: String {
-        let bufferSize = 64
-        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
-        defer { buffer.deallocate() }
-        let len = element_getTagName(id, buffer, Int32(bufferSize))
-        if len > 0 {
-          return buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
-            String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+        var capacity = 64
+        while true {
+          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
+          let len = element_getTagName(id, buffer, Int32(capacity))
+          if len >= 0 {
+            let count = Int(len)
+            if count == 0 {
+              buffer.deallocate()
+              return ""
+            }
+            let result = buffer.withMemoryRebound(to: UInt8.self, capacity: count) { ptr in
+              String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
+            }
+            buffer.deallocate()
+            return result
           }
+          buffer.deallocate()
+          guard len < -1, len > Int32.min else { return "" }
+          let needed = Int(-len)
+          guard needed > capacity else { return "" }
+          capacity = needed
         }
-        return ""
       }
 
       public func getAttribute(_ name: String) -> String? {

@@ -186,7 +186,9 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
             }
           }
           result = "\(result)\(innerInd)\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(innerInd)}"
-        } else if case .identifier(let name) = value, isJSIdentifier(key), stringEquals(name, key) {
+        } else if case .identifier(let name) = value, isJSIdentifier(key),
+          !stringEquals(key, "__proto__"), stringEquals(name, key)
+        {
           // ES6 property shorthand: when key and value are the same valid identifier
           result = "\(result)\(innerInd)\(key)"
         } else {
@@ -263,6 +265,8 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       if isRightAssoc {
         switch left {
         case .unary, .awaitExpression:
+          leftNeedsParens = true
+        case .number(let n) where !n.isNaN && (n < 0 || n.sign == .minus):
           leftNeedsParens = true
         default:
           break
@@ -496,7 +500,10 @@ private func isJSIdentifier(_ s: String) -> Bool {
 }
 
 private func jsObjectKey(_ key: String) -> String {
-  isJSIdentifier(key) ? key : "\"\(scriptSafeJSON(jsonEscapeString(key)))\""
+  if stringEquals(key, "__proto__") {
+    return "[\"__proto__\"]"
+  }
+  return isJSIdentifier(key) ? key : "\"\(scriptSafeJSON(jsonEscapeString(key)))\""
 }
 
 // MARK: - JSExpression Helpers

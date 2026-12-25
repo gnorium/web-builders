@@ -76,14 +76,14 @@ extension XML {
         result.append(" ")
         result.append(key)
         result.append("=\"")
-        result.append(xmlEscape(value))
+        result.append(XML.Element.escapeAttribute(value))
         result.append("\"")
       }
       for (key, value) in extraAttributes {
         result.append(" ")
         result.append(key)
         result.append("=\"")
-        result.append(xmlEscape(value))
+        result.append(XML.Element.escapeAttribute(value))
         result.append("\"")
       }
       return result.build()
@@ -94,6 +94,14 @@ extension XML {
     }
 
     public static func escape(_ s: String) -> String {
+      escapeBytes(s, attribute: false)
+    }
+
+    public static func escapeAttribute(_ s: String) -> String {
+      escapeBytes(s, attribute: true)
+    }
+
+    private static func escapeBytes(_ s: String, attribute: Bool) -> String {
       let bytes = Array(s.utf8)
       var out: [UInt8] = []
       out.reserveCapacity(bytes.count)
@@ -101,8 +109,24 @@ extension XML {
       while i < bytes.count {
         let b = bytes[i]
         // Strip XML 1.0 illegal C0 control characters (only HT, LF, CR are legal).
+        // Escape CR everywhere so XML EOL normalization preserves it; in attribute values,
+        // also escape HT and LF so attribute-value normalization does not fold them to spaces.
         if b < 0x20 {
-          if b == 0x09 || b == 0x0A || b == 0x0D { out.append(b) }
+          if b == 0x0D {
+            out.append(contentsOf: "&#13;".utf8)
+          } else if b == 0x09 {
+            if attribute {
+              out.append(contentsOf: "&#9;".utf8)
+            } else {
+              out.append(b)
+            }
+          } else if b == 0x0A {
+            if attribute {
+              out.append(contentsOf: "&#10;".utf8)
+            } else {
+              out.append(b)
+            }
+          }
           i += 1
           continue
         }

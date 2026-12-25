@@ -195,7 +195,7 @@ let package = Package(
     ),
     .testTarget(
       name: "WebBuildersTests",
-      dependencies: ["ALTOBuilder", "DOMBuilder", "HTMLBuilder", "CSSBuilder", "CSSOMBuilder", "JSBuilder", "SVGBuilder", .product(name: "WebTypes", package: "web-types")]
+      dependencies: ["ALTOBuilder", "DOMBuilder", "HTMLBuilder", "CSSBuilder", "CSSOMBuilder", "JSBuilder", "SVGBuilder", "XMLBuilder", .product(name: "WebTypes", package: "web-types")]
     ),
   ]
 )

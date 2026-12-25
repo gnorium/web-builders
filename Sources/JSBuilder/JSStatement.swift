@@ -342,8 +342,10 @@ public func `for`(
   _ initializer: JSStatement, _ condition: JSExpression, _ increment: JSExpression,
   @JSBuilder body: () -> [JSStatement]
 ) -> JSStatement {
-  let rawInit = initializer.render(indent: 0)
-  let initString = stringReplace(stringTrim(rawInit), ";", "")
+  let trimmedInit = stringTrim(initializer.render(indent: 0))
+  let initString = stringEndsWith(trimmedInit, ";")
+    ? stringRemoveSuffix(trimmedInit, ";")
+    : trimmedInit
   let incrementString = increment.render(indent: 0)
   return .for(initString, condition, incrementString, body())
 }

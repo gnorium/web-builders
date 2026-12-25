@@ -40,8 +40,14 @@ public func processStyleBlock(
       newStylePart = stringIsEmpty(newStylePart) ? line : "\(newStylePart) \(line)"
     }
     let joined: String
-    if let existing = existingStyle, !stringIsEmpty(existing) {
-      joined = "\(existing) \(newStylePart)"
+    if let existing = existingStyle {
+      let trimmedExisting = stringTrim(existing)
+      if !stringIsEmpty(trimmedExisting) {
+        let separator = stringEndsWith(trimmedExisting, ";") ? " " : "; "
+        joined = "\(trimmedExisting)\(separator)\(newStylePart)"
+      } else {
+        joined = newStylePart
+      }
     } else {
       joined = newStylePart
     }
@@ -79,7 +85,7 @@ public func processStyleBlock(
     if let sr = rule as? CSSOM.CSSStyleRule {
       let trimmed = stringTrim(sr.selectorText)
       if stringIsEmpty(selectorPrefix) && stringContains(trimmed, "&") {
-        let replaced = stringTrim(stringReplace(trimmed, "&", ""))
+        let replaced = stringTrim(CSSOM.joinSelectors("", trimmed))
         if stringIsEmpty(replaced) {
           if effectiveInlineDecl == nil { effectiveInlineDecl = CSSOM.CSSStyleDeclaration() }
           sr.style.forEach { prop, val, pri in
@@ -88,7 +94,9 @@ public func processStyleBlock(
           for nested in sr.nestedRules {
             if let nestedSR = nested as? CSSOM.CSSStyleRule {
               let nTrimmed = stringTrim(nestedSR.selectorText)
-              let nReplaced = stringContains(nTrimmed, "&") ? stringTrim(stringReplace(nTrimmed, "&", "")) : nTrimmed
+              let nReplaced = stringContains(nTrimmed, "&")
+                ? stringTrim(CSSOM.joinSelectors("", nTrimmed))
+                : nTrimmed
               if stringIsEmpty(nReplaced) {
                 nestedSR.style.forEach { prop, val, pri in
                   effectiveInlineDecl?.setProperty(prop, val, pri)
