@@ -2,6 +2,16 @@
 
 import PackageDescription
 
+let serverPlatforms: [Platform] = [
+  .macOS,
+  .iOS,
+  .watchOS,
+  .tvOS,
+  .visionOS,
+  .linux,
+  .windows,
+]
+
 let package = Package(
   name: "web-builders",
   platforms: [
@@ -41,7 +51,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -64,7 +74,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -85,7 +95,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -102,7 +112,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -118,7 +128,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -135,7 +145,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -153,7 +163,7 @@ let package = Package(
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -166,7 +176,7 @@ let package = Package(
       swiftSettings: [
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .target(
@@ -180,12 +190,12 @@ let package = Package(
       swiftSettings: [
         .enableUpcomingFeature("ExistentialAny"),
         .enableUpcomingFeature("StrictConcurrency"),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: serverPlatforms)),
       ]
     ),
     .testTarget(
       name: "WebBuildersTests",
-      dependencies: ["ALTOBuilder", "HTMLBuilder", "CSSBuilder", "CSSOMBuilder", "JSBuilder", "SVGBuilder", .product(name: "WebTypes", package: "web-types")]
+      dependencies: ["ALTOBuilder", "DOMBuilder", "HTMLBuilder", "CSSBuilder", "CSSOMBuilder", "JSBuilder", "SVGBuilder", .product(name: "WebTypes", package: "web-types")]
     ),
   ]
 )

@@ -56,7 +56,7 @@ extension DOM {
       // blocks, and in an SVG, whitespace draws nothing and is dropped.
       // An inline element, or one holding text, ran its children together
       // as written, and still does.
-      let packed = inline || tag == "textarea" || children.contains { $0 is Text }
+      let packed = inline || tag == "textarea" || tag == "pre" || children.contains { $0 is Text }
       // A static icon: its shapes once, as the page's symbol (`IconSprite`).
       if tag == "svg", let sprite = IconSprite.current, IconSprite.spritable(self) {
         var shapes = ""
@@ -71,9 +71,9 @@ extension DOM {
         return
       }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
-      // HTML5 strips a single leading newline immediately after `<textarea>`
-      // during parsing; emit an extra LF when the value begins with LF or CR.
-      if tag == "textarea", Self.startsWithNewline(children) {
+      // HTML5 strips a single leading newline immediately after `<textarea>` or `<pre>`
+      // during parsing; emit an extra LF when the content begins with LF or CR.
+      if (tag == "textarea" || tag == "pre"), Self.startsWithNewline(children) {
         out.append("\n")
       }
       if tag == "body", let sprite = IconSprite.current {
@@ -250,7 +250,7 @@ extension DOM {
     #endif
 
     /// Whether the first emitted byte of `nodes` is LF (`\n`) or CR (`\r`).
-    /// Used to preserve a leading newline in `<textarea>` across HTML5 parsing.
+    /// Used to preserve a leading newline in `<textarea>` and `<pre>` across HTML5 parsing.
     internal static func startsWithNewline(_ nodes: [Node]) -> Bool {
       var stack: [Node] = []
       var i = nodes.count - 1
@@ -806,8 +806,9 @@ public func escapeHTMLTextContent(_ value: String) -> String {
           } else {
             out.append(62)  // '>'
             let children = element.children
-            let isTextArea = stringEquals(effectiveTag, "textarea")
-            if isTextArea && DOM.Element.startsWithNewline(children) {
+            let preservesLeadingNewline =
+              stringEquals(effectiveTag, "textarea") || stringEquals(effectiveTag, "pre")
+            if preservesLeadingNewline && DOM.Element.startsWithNewline(children) {
               out.append(10)  // '\n'
             }
             if children.isEmpty {
@@ -827,7 +828,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
               out.append(62)  // '>'
             } else {
               stack.append(.closeTag(effectiveTag))
-              var packed = element.inline || isTextArea
+              var packed = element.inline || preservesLeadingNewline
               if !packed {
                 for child in children {
                   if child is DOM.Text {
