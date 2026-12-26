@@ -20,14 +20,28 @@ extension XML {
 
     public func render() -> String {
       let extra: [(String, String)]
-      if let ns = namespace, !root.attributes.contains(where: { stringEquals($0.0, "xmlns") }) {
+      var effectiveNamespace = namespace
+      var hasRootXMLNS = false
+      for (key, value) in root.attributes {
+        if stringEquals(key, "xmlns") {
+          hasRootXMLNS = true
+          effectiveNamespace = value
+        }
+      }
+      if let ns = namespace, !hasRootXMLNS {
         extra = [("xmlns", ns)]
       } else {
         extra = []
       }
+      let isSVG: Bool
+      if let ns = effectiveNamespace {
+        isSVG = stringEquals(ns, "http://www.w3.org/2000/svg")
+      } else {
+        isSVG = false
+      }
       var lines: [String] = []
       if !stringIsEmpty(declaration) { lines.append(declaration) }
-      lines.append(root.render(indent: 0, extraAttributes: extra))
+      lines.append(root.render(indent: 0, extraAttributes: extra, isSVG: isSVG))
       return stringJoin(lines, separator: "\n")
     }
   }

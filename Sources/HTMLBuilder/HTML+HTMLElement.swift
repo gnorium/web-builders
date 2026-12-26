@@ -30,10 +30,10 @@ extension HTML {
   open func lang(_ value: String) -> Self { addingAttribute("lang", value) }
   open func dir(_ value: String) -> Self { addingAttribute("dir", value) }
   open func hidden(_ value: Bool = true) -> Self {
-    value ? addingAttribute("hidden", "hidden") : self
+    addingBooleanAttribute("hidden", value)
   }
   open func disabled(_ value: Bool = true) -> Self {
-    value ? addingAttribute("disabled", "disabled") : self
+    addingBooleanAttribute("disabled", value)
   }
   }
 }

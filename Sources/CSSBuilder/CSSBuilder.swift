@@ -63,7 +63,7 @@ public struct CSSBuilder {
     let decl = CSSOM.CSSStyleDeclaration()
     for node in nodes {
       switch node {
-      case .property(let p): decl.set(p)
+      case .property(let p): decl.append(p)
       case .rule(let r): decl.nestedRules.append(r)
       }
     }
@@ -78,7 +78,7 @@ public struct CSSBuilder {
     let inlineDecl = CSSOM.CSSStyleDeclaration()
     for node in nodes {
       switch node {
-      case .property(let p): inlineDecl.set(p)
+      case .property(let p): inlineDecl.append(p)
       case .rule(let r): result.append(r)
       }
     }

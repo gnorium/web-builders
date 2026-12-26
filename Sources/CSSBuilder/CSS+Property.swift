@@ -69,10 +69,10 @@ public func position(_ value: String) -> CSS.Property {
   CSS.Property("position", value)
 }
 
-public func width(_ value: Int) -> CSS.Property { CSS.Property("width", intToString(value)) }
+public func width(_ value: Int) -> CSS.Property { CSS.Property("width", CSS.Length.dimension(value)) }
 
 public func width(_ value: Double) -> CSS.Property {
-  CSS.Property("width", doubleToString(value))
+  CSS.Property("width", CSS.Length.dimension(value))
 }
 
 public func width(_ value: CSS.Length) -> CSS.Property { CSS.Property("width", value.value) }
@@ -92,11 +92,11 @@ public func width(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func height(_ value: Int) -> CSS.Property {
-  CSS.Property("height", intToString(value))
+  CSS.Property("height", CSS.Length.dimension(value))
 }
 
 public func height(_ value: Double) -> CSS.Property {
-  CSS.Property("height", doubleToString(value))
+  CSS.Property("height", CSS.Length.dimension(value))
 }
 
 public func height(_ value: CSS.Length) -> CSS.Property { CSS.Property("height", value.value) }
@@ -118,11 +118,11 @@ public func height(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func padding(_ value: Int) -> CSS.Property {
-  CSS.Property("padding", intToString(value))
+  CSS.Property("padding", CSS.Length.dimension(value))
 }
 
 public func padding(_ value: Double) -> CSS.Property {
-  CSS.Property("padding", doubleToString(value))
+  CSS.Property("padding", CSS.Length.dimension(value))
 }
 
 public func padding(_ value: CSS.Length) -> CSS.Property { CSS.Property("padding", value.value) }
@@ -148,19 +148,19 @@ public func padding(_ v: CSS.LengthPercentage, _ h: CSS.LengthPercentage) -> CSS
 }
 
 public func padding(_ v: Int, _ h: CSS.Length) -> CSS.Property {
-  CSS.Property("padding", "\(intToString(v)) \(h.value)")
+  CSS.Property("padding", "\(CSS.Length.dimension(v)) \(h.value)")
 }
 
 public func padding(_ v: Double, _ h: CSS.Length) -> CSS.Property {
-  CSS.Property("padding", "\(doubleToString(v)) \(h.value)")
+  CSS.Property("padding", "\(CSS.Length.dimension(v)) \(h.value)")
 }
 
 public func padding(_ v: CSS.Length, _ h: Int) -> CSS.Property {
-  CSS.Property("padding", "\(v.value) \(intToString(h))")
+  CSS.Property("padding", "\(v.value) \(CSS.Length.dimension(h))")
 }
 
 public func padding(_ v: CSS.Length, _ h: Double) -> CSS.Property {
-  CSS.Property("padding", "\(v.value) \(doubleToString(h))")
+  CSS.Property("padding", "\(v.value) \(CSS.Length.dimension(h))")
 }
 
 public func padding(_ v: CSS.Length, _ h: CSS.LengthPercentage) -> CSS.Property {
@@ -196,11 +196,11 @@ public func padding(
 ) -> CSS.Property { CSS.Property("padding", "\(t.value) \(r.value) \(b.value) \(l.value)") }
 
 public func margin(_ value: Int) -> CSS.Property {
-  CSS.Property("margin", intToString(value))
+  CSS.Property("margin", CSS.Length.dimension(value))
 }
 
 public func margin(_ value: Double) -> CSS.Property {
-  CSS.Property("margin", doubleToString(value))
+  CSS.Property("margin", CSS.Length.dimension(value))
 }
 
 public func margin(_ value: CSS.Length) -> CSS.Property { CSS.Property("margin", value.value) }
@@ -475,11 +475,11 @@ public func borderRadius(_ value: CSS.Keyword.None) -> CSS.Property {
 }
 
 public func borderRadius(_ value: Int) -> CSS.Property {
-  CSS.Property("border-radius", intToString(value))
+  CSS.Property("border-radius", CSS.Length.dimension(value))
 }
 
 public func borderRadius(_ value: Double) -> CSS.Property {
-  CSS.Property("border-radius", doubleToString(value))
+  CSS.Property("border-radius", CSS.Length.dimension(value))
 }
 
 public func borderRadius(_ value: CSS.Length) -> CSS.Property {
@@ -641,11 +641,11 @@ public func border(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle,
 { CSS.Property("border", "\(width.value) \(style.value) \(color.value)") }
 
 public func borderWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-width", intToString(value))
+  CSS.Property("border-width", CSS.Length.dimension(value))
 }
 
 public func borderWidth(_ value: Double) -> CSS.Property {
-  CSS.Property("border-width", doubleToString(value))
+  CSS.Property("border-width", CSS.Length.dimension(value))
 }
 
 public func borderWidth(_ value: CSS.Length) -> CSS.Property {
@@ -802,11 +802,11 @@ public func float(_ value: String) -> CSS.Property {
 }
 
 public func maxWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("max-width", intToString(value))
+  CSS.Property("max-width", CSS.Length.dimension(value))
 }
 
 public func maxWidth(_ value: Double) -> CSS.Property {
-  CSS.Property("max-width", doubleToString(value))
+  CSS.Property("max-width", CSS.Length.dimension(value))
 }
 
 public func maxWidth(_ value: CSS.Length) -> CSS.Property {
@@ -834,11 +834,11 @@ public func maxWidth(_ value: CSS.Keyword.None) -> CSS.Property {
 }
 
 public func paddingRight(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-right", intToString(value))
+  CSS.Property("padding-right", CSS.Length.dimension(value))
 }
 
 public func paddingRight(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-right", doubleToString(value))
+  CSS.Property("padding-right", CSS.Length.dimension(value))
 }
 
 public func paddingRight(_ value: CSS.Length) -> CSS.Property {
@@ -854,11 +854,11 @@ public func paddingRight(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingLeft(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-left", intToString(value))
+  CSS.Property("padding-left", CSS.Length.dimension(value))
 }
 
 public func paddingLeft(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-left", doubleToString(value))
+  CSS.Property("padding-left", CSS.Length.dimension(value))
 }
 
 public func paddingLeft(_ value: CSS.Length) -> CSS.Property {
@@ -1337,10 +1337,10 @@ public func zIndex(_ value: CSS.Number) -> CSS.Property {
   CSS.Property("z-index", value.value)
 }
 
-public func top(_ value: Int) -> CSS.Property { CSS.Property("top", intToString(value)) }
+public func top(_ value: Int) -> CSS.Property { CSS.Property("top", CSS.Length.dimension(value)) }
 
 public func top(_ value: Double) -> CSS.Property {
-  CSS.Property("top", doubleToString(value))
+  CSS.Property("top", CSS.Length.dimension(value))
 }
 
 public func top(_ value: CSS.Length) -> CSS.Property { CSS.Property("top", value.value) }
@@ -1351,10 +1351,10 @@ public func top(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("top", value.value)
 }
 
-public func left(_ value: Int) -> CSS.Property { CSS.Property("left", intToString(value)) }
+public func left(_ value: Int) -> CSS.Property { CSS.Property("left", CSS.Length.dimension(value)) }
 
 public func left(_ value: Double) -> CSS.Property {
-  CSS.Property("left", doubleToString(value))
+  CSS.Property("left", CSS.Length.dimension(value))
 }
 
 public func left(_ value: CSS.Length) -> CSS.Property { CSS.Property("left", value.value) }
@@ -1365,10 +1365,10 @@ public func left(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("left", value.value)
 }
 
-public func right(_ value: Int) -> CSS.Property { CSS.Property("right", intToString(value)) }
+public func right(_ value: Int) -> CSS.Property { CSS.Property("right", CSS.Length.dimension(value)) }
 
 public func right(_ value: Double) -> CSS.Property {
-  CSS.Property("right", doubleToString(value))
+  CSS.Property("right", CSS.Length.dimension(value))
 }
 
 public func right(_ value: CSS.Length) -> CSS.Property { CSS.Property("right", value.value) }
@@ -1380,11 +1380,11 @@ public func right(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func bottom(_ value: Int) -> CSS.Property {
-  CSS.Property("bottom", intToString(value))
+  CSS.Property("bottom", CSS.Length.dimension(value))
 }
 
 public func bottom(_ value: Double) -> CSS.Property {
-  CSS.Property("bottom", doubleToString(value))
+  CSS.Property("bottom", CSS.Length.dimension(value))
 }
 
 public func bottom(_ value: CSS.Length) -> CSS.Property { CSS.Property("bottom", value.value) }
@@ -1472,11 +1472,11 @@ public func objectPosition(_ value: String) -> CSS.Property {
 }
 
 public func maxHeight(_ value: Int) -> CSS.Property {
-  CSS.Property("max-height", intToString(value))
+  CSS.Property("max-height", CSS.Length.dimension(value))
 }
 
 public func maxHeight(_ value: Double) -> CSS.Property {
-  CSS.Property("max-height", doubleToString(value))
+  CSS.Property("max-height", CSS.Length.dimension(value))
 }
 
 public func maxHeight(_ value: CSS.Length) -> CSS.Property {
@@ -1500,11 +1500,11 @@ public func maxHeight(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func minWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("min-width", intToString(value))
+  CSS.Property("min-width", CSS.Length.dimension(value))
 }
 
 public func minWidth(_ value: Double) -> CSS.Property {
-  CSS.Property("min-width", doubleToString(value))
+  CSS.Property("min-width", CSS.Length.dimension(value))
 }
 
 public func minWidth(_ value: CSS.Length) -> CSS.Property {
@@ -1532,11 +1532,11 @@ public func minWidth(_ value: CSS.Keyword.None) -> CSS.Property {
 }
 
 public func minHeight(_ value: Int) -> CSS.Property {
-  CSS.Property("min-height", intToString(value))
+  CSS.Property("min-height", CSS.Length.dimension(value))
 }
 
 public func minHeight(_ value: Double) -> CSS.Property {
-  CSS.Property("min-height", doubleToString(value))
+  CSS.Property("min-height", CSS.Length.dimension(value))
 }
 
 public func minHeight(_ value: CSS.Length) -> CSS.Property {
@@ -1576,11 +1576,11 @@ public func marginTop(_ value: CSS.Keyword.Global) -> CSS.Property {
 }
 
 public func marginTop(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-top", intToString(value))
+  CSS.Property("margin-top", CSS.Length.dimension(value))
 }
 
 public func marginTop(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-top", doubleToString(value))
+  CSS.Property("margin-top", CSS.Length.dimension(value))
 }
 
 public func marginTop(_ value: CSS.Length) -> CSS.Property {
@@ -1596,11 +1596,11 @@ public func marginTop(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func marginLeft(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-left", intToString(value))
+  CSS.Property("margin-left", CSS.Length.dimension(value))
 }
 
 public func marginLeft(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-left", doubleToString(value))
+  CSS.Property("margin-left", CSS.Length.dimension(value))
 }
 
 public func marginLeft(_ value: CSS.Length) -> CSS.Property {
@@ -1628,11 +1628,11 @@ public func marginBottom(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func marginBottom(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-bottom", intToString(value))
+  CSS.Property("margin-bottom", CSS.Length.dimension(value))
 }
 
 public func marginBottom(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-bottom", doubleToString(value))
+  CSS.Property("margin-bottom", CSS.Length.dimension(value))
 }
 
 public func marginBottom(_ value: CSS.Length) -> CSS.Property {
@@ -1648,11 +1648,11 @@ public func marginBottom(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func marginRight(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-right", intToString(value))
+  CSS.Property("margin-right", CSS.Length.dimension(value))
 }
 
 public func marginRight(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-right", doubleToString(value))
+  CSS.Property("margin-right", CSS.Length.dimension(value))
 }
 
 public func marginRight(_ value: CSS.Length) -> CSS.Property {
@@ -1668,11 +1668,11 @@ public func marginRight(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingTop(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-top", intToString(value))
+  CSS.Property("padding-top", CSS.Length.dimension(value))
 }
 
 public func paddingTop(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-top", doubleToString(value))
+  CSS.Property("padding-top", CSS.Length.dimension(value))
 }
 
 public func paddingTop(_ value: CSS.Length) -> CSS.Property {
@@ -1688,11 +1688,11 @@ public func paddingTop(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingBottom(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-bottom", intToString(value))
+  CSS.Property("padding-bottom", CSS.Length.dimension(value))
 }
 
 public func paddingBottom(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-bottom", doubleToString(value))
+  CSS.Property("padding-bottom", CSS.Length.dimension(value))
 }
 
 public func paddingBottom(_ value: CSS.Length) -> CSS.Property {
@@ -1902,7 +1902,7 @@ public func borderLeftWidth(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func borderLeftWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-left-width", intToString(value))
+  CSS.Property("border-left-width", CSS.Length.dimension(value))
 }
 
 public func borderTopWidth(_ value: CSS.Length) -> CSS.Property {
@@ -1910,7 +1910,7 @@ public func borderTopWidth(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func borderTopWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-top-width", intToString(value))
+  CSS.Property("border-top-width", CSS.Length.dimension(value))
 }
 
 public func borderBottomWidth(_ value: CSS.Length) -> CSS.Property {
@@ -1918,7 +1918,7 @@ public func borderBottomWidth(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func borderBottomWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-bottom-width", intToString(value))
+  CSS.Property("border-bottom-width", CSS.Length.dimension(value))
 }
 
 public func borderRightWidth(_ value: CSS.Length) -> CSS.Property {
@@ -1926,7 +1926,7 @@ public func borderRightWidth(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func borderRightWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-right-width", intToString(value))
+  CSS.Property("border-right-width", CSS.Length.dimension(value))
 }
 
 public func borderRightColor(_ value: String) -> CSS.Property {
@@ -1946,7 +1946,7 @@ public func borderCollapse(_ value: CSS.BorderCollapse) -> CSS.Property {
 }
 
 public func borderSpacing(_ value: Int) -> CSS.Property {
-  CSS.Property("border-spacing", intToString(value))
+  CSS.Property("border-spacing", CSS.Length.dimension(value))
 }
 
 public func borderSpacing(_ value: CSS.Length) -> CSS.Property {
@@ -2014,7 +2014,7 @@ public func flex(_ grow: Int, _ shrink: Int, _ basis: CSS.Keyword.Auto) -> CSS.P
 }
 
 public func flex(_ grow: Int, _ shrink: Int, _ basis: Int) -> CSS.Property {
-  CSS.Property("flex", "\(grow) \(shrink) \(basis)")
+  CSS.Property("flex", "\(intToString(grow)) \(intToString(shrink)) \(CSS.Length.dimension(basis))")
 }
 
 public func flexGrow(_ value: String) -> CSS.Property {
@@ -2281,10 +2281,10 @@ public func opacity(_ value: CSS.Number) -> CSS.Property {
   CSS.Property("opacity", value.value)
 }
 
-public func gap(_ value: Int) -> CSS.Property { CSS.Property("gap", intToString(value)) }
+public func gap(_ value: Int) -> CSS.Property { CSS.Property("gap", CSS.Length.dimension(value)) }
 
 public func gap(_ value: Double) -> CSS.Property {
-  CSS.Property("gap", doubleToString(value))
+  CSS.Property("gap", CSS.Length.dimension(value))
 }
 
 public func gap(_ value: CSS.Length) -> CSS.Property { CSS.Property("gap", value.value) }
@@ -2812,8 +2812,13 @@ public func animation(
 }
 
 // animation-name = [ none | <keyframes-name> ]#
+public func animationName(_ value: CSS.KeyframesName) -> CSS.Property {
+  CSS.Property("animation-name", value.value)
+}
+
+@_disfavoredOverload
 public func animationName(_ value: String) -> CSS.Property {
-  CSS.Property("animation-name", value)
+  CSS.Property("animation-name", CSS.KeyframesName.name(value).value)
 }
 
 public func animationName(_ value: CSS.Keyword.None) -> CSS.Property {
@@ -3031,7 +3036,7 @@ public func transformOrigin(_ x: CSS.Length, _ y: CSS.Length, _ z: CSS.Length) -
   CSS.Property("transform-origin", "\(x.value) \(y.value) \(z.value)")
 }
 
-public func transformOrigin(_ x: CSS.LengthPercentage, _ y: CSS.LengthPercentage, _ z: CSS.LengthPercentage)
+public func transformOrigin(_ x: CSS.LengthPercentage, _ y: CSS.LengthPercentage, _ z: CSS.Length)
   -> CSS.Property
 { CSS.Property("transform-origin", "\(x.value) \(y.value) \(z.value)") }
 
@@ -3084,7 +3089,7 @@ public func translate(_ x: CSS.Length, _ y: CSS.Length, _ z: CSS.Length) -> CSS.
 }
 
 @_disfavoredOverload
-public func translate(_ x: CSS.LengthPercentage, _ y: CSS.LengthPercentage, _ z: CSS.LengthPercentage)
+public func translate(_ x: CSS.LengthPercentage, _ y: CSS.LengthPercentage, _ z: CSS.Length)
   -> CSS.Property
 { CSS.Property("translate", "\(x.value) \(y.value) \(z.value)") }
 
@@ -3314,7 +3319,7 @@ public func textBoxEdge(_ value: CSS.TextBoxEdge) -> CSS.Property {
 /// `textBox(.trimBoth, .edges(.cap, .alphabetic))` sets a label's box to its
 /// capitals and digits, so flex centering lands on their middle.
 public func textBox(_ trim: CSS.TextBoxTrim, _ edge: CSS.TextBoxEdge) -> CSS.Property {
-  CSS.Property("text-box", trim.value + " " + edge.value)
+  CSS.Property("text-box", stringJoin([trim.value, edge.value], separator: " "))
 }
 
 public func customProperty(_ name: String, _ value: String) -> CSS.Property {
@@ -4309,7 +4314,8 @@ public func webkitAnimation(
   _ iterationCount: CSS.SingleAnimationIterationCount
 ) -> CSS.Property {
   CSS.Property(
-    "-webkit-animation", "\(duration.value) \(easingFunction.value) \(name) \(iterationCount.value)"
+    "-webkit-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(iterationCount.value)"
   )
 }
 
@@ -4317,14 +4323,18 @@ public func webkitAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.Scroll
 ) -> CSS.Property {
   CSS.Property(
-    "-webkit-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-webkit-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func webkitAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.View
 ) -> CSS.Property {
   CSS.Property(
-    "-webkit-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-webkit-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func webkitAnimation(
@@ -4332,7 +4342,8 @@ public func webkitAnimation(
 ) -> CSS.Property {
   CSS.Property(
     "-webkit-animation",
-    "\(duration.value) \(easingFunction.value) \(name) \(CSS.DashedIdent(timeline).value)")
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(CSS.DashedIdent(timeline).value)"
+  )
 }
 
 public func mozAnimation(_ value: String) -> CSS.Property {
@@ -4345,21 +4356,27 @@ public func mozAnimation(
   _ iterationCount: CSS.SingleAnimationIterationCount
 ) -> CSS.Property {
   CSS.Property(
-    "-moz-animation", "\(duration.value) \(easingFunction.value) \(name) \(iterationCount.value)")
+    "-moz-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(iterationCount.value)"
+  )
 }
 
 public func mozAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.Scroll
 ) -> CSS.Property {
   CSS.Property(
-    "-moz-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-moz-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func mozAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.View
 ) -> CSS.Property {
   CSS.Property(
-    "-moz-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-moz-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func mozAnimation(
@@ -4367,7 +4384,8 @@ public func mozAnimation(
 ) -> CSS.Property {
   CSS.Property(
     "-moz-animation",
-    "\(duration.value) \(easingFunction.value) \(name) \(CSS.DashedIdent(timeline).value)")
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(CSS.DashedIdent(timeline).value)"
+  )
 }
 
 public func msAnimation(_ value: String) -> CSS.Property {
@@ -4380,21 +4398,27 @@ public func msAnimation(
   _ iterationCount: CSS.SingleAnimationIterationCount
 ) -> CSS.Property {
   CSS.Property(
-    "-ms-animation", "\(duration.value) \(easingFunction.value) \(name) \(iterationCount.value)")
+    "-ms-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(iterationCount.value)"
+  )
 }
 
 public func msAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.Scroll
 ) -> CSS.Property {
   CSS.Property(
-    "-ms-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-ms-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func msAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.View
 ) -> CSS.Property {
   CSS.Property(
-    "-ms-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-ms-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func msAnimation(
@@ -4402,7 +4426,8 @@ public func msAnimation(
 ) -> CSS.Property {
   CSS.Property(
     "-ms-animation",
-    "\(duration.value) \(easingFunction.value) \(name) \(CSS.DashedIdent(timeline).value)")
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(CSS.DashedIdent(timeline).value)"
+  )
 }
 
 public func oAnimation(_ value: String) -> CSS.Property {
@@ -4415,21 +4440,27 @@ public func oAnimation(
   _ iterationCount: CSS.SingleAnimationIterationCount
 ) -> CSS.Property {
   CSS.Property(
-    "-o-animation", "\(duration.value) \(easingFunction.value) \(name) \(iterationCount.value)")
+    "-o-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(iterationCount.value)"
+  )
 }
 
 public func oAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.Scroll
 ) -> CSS.Property {
   CSS.Property(
-    "-o-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-o-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func oAnimation(
   _ duration: CSS.Time, _ easingFunction: CSS.EasingFunction, _ name: String, _ timeline: CSS.View
 ) -> CSS.Property {
   CSS.Property(
-    "-o-animation", "\(duration.value) \(easingFunction.value) \(name) \(timeline.value)")
+    "-o-animation",
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(timeline.value)"
+  )
 }
 
 public func oAnimation(
@@ -4437,7 +4468,8 @@ public func oAnimation(
 ) -> CSS.Property {
   CSS.Property(
     "-o-animation",
-    "\(duration.value) \(easingFunction.value) \(name) \(CSS.DashedIdent(timeline).value)")
+    "\(duration.value) \(easingFunction.value) \(CSS.KeyframesName.name(name).value) \(CSS.DashedIdent(timeline).value)"
+  )
 }
 
 // MARK: - Animation Delay
@@ -4700,20 +4732,7 @@ public func perspective(_ value: CSS.Length) -> CSS.Property {
   CSS.Property("perspective", value.value)
 }
 
-@_disfavoredOverload
-public func perspective(_ value: CSS.LengthPercentage) -> CSS.Property {
-  CSS.Property("perspective", value.value)
-}
-
 public func webkitPerspective(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("-webkit-perspective", value.value)
-}
-
-public func webkitPerspective(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("-webkit-perspective", value.value)
-}
-
-public func webkitPerspective(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("-webkit-perspective", value.value)
 }
 
@@ -4721,35 +4740,11 @@ public func mozPerspective(_ value: CSS.Length) -> CSS.Property {
   CSS.Property("-moz-perspective", value.value)
 }
 
-public func mozPerspective(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("-moz-perspective", value.value)
-}
-
-public func mozPerspective(_ value: CSS.LengthPercentage) -> CSS.Property {
-  CSS.Property("-moz-perspective", value.value)
-}
-
 public func msPerspective(_ value: CSS.Length) -> CSS.Property {
   CSS.Property("-ms-perspective", value.value)
 }
 
-public func msPerspective(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("-ms-perspective", value.value)
-}
-
-public func msPerspective(_ value: CSS.LengthPercentage) -> CSS.Property {
-  CSS.Property("-ms-perspective", value.value)
-}
-
 public func oPerspective(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("-o-perspective", value.value)
-}
-
-public func oPerspective(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("-o-perspective", value.value)
-}
-
-public func oPerspective(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("-o-perspective", value.value)
 }
 
@@ -5653,11 +5648,11 @@ public func marginBlockStart(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func marginBlockStart(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-block-start", intToString(value))
+  CSS.Property("margin-block-start", CSS.Length.dimension(value))
 }
 
 public func marginBlockStart(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-block-start", doubleToString(value))
+  CSS.Property("margin-block-start", CSS.Length.dimension(value))
 }
 
 public func marginBlockStart(_ value: CSS.Length) -> CSS.Property {
@@ -5677,11 +5672,11 @@ public func marginBlockEnd(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func marginBlockEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-block-end", intToString(value))
+  CSS.Property("margin-block-end", CSS.Length.dimension(value))
 }
 
 public func marginBlockEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-block-end", doubleToString(value))
+  CSS.Property("margin-block-end", CSS.Length.dimension(value))
 }
 
 public func marginBlockEnd(_ value: CSS.Length) -> CSS.Property {
@@ -5701,11 +5696,11 @@ public func marginInlineStart(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func marginInlineStart(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-inline-start", intToString(value))
+  CSS.Property("margin-inline-start", CSS.Length.dimension(value))
 }
 
 public func marginInlineStart(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-inline-start", doubleToString(value))
+  CSS.Property("margin-inline-start", CSS.Length.dimension(value))
 }
 
 public func marginInlineStart(_ value: CSS.Length) -> CSS.Property {
@@ -5725,11 +5720,11 @@ public func marginInlineEnd(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func marginInlineEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-inline-end", intToString(value))
+  CSS.Property("margin-inline-end", CSS.Length.dimension(value))
 }
 
 public func marginInlineEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-inline-end", doubleToString(value))
+  CSS.Property("margin-inline-end", CSS.Length.dimension(value))
 }
 
 public func marginInlineEnd(_ value: CSS.Length) -> CSS.Property {
@@ -5745,11 +5740,11 @@ public func marginInlineEnd(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func marginBlock(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-block", intToString(value))
+  CSS.Property("margin-block", CSS.Length.dimension(value))
 }
 
 public func marginBlock(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-block", doubleToString(value))
+  CSS.Property("margin-block", CSS.Length.dimension(value))
 }
 
 public func marginBlock(_ value: CSS.Length) -> CSS.Property {
@@ -5777,11 +5772,11 @@ public func marginBlock(_ start: CSS.LengthPercentage, _ end: CSS.LengthPercenta
 }
 
 public func marginInline(_ value: Int) -> CSS.Property {
-  CSS.Property("margin-inline", intToString(value))
+  CSS.Property("margin-inline", CSS.Length.dimension(value))
 }
 
 public func marginInline(_ value: Double) -> CSS.Property {
-  CSS.Property("margin-inline", doubleToString(value))
+  CSS.Property("margin-inline", CSS.Length.dimension(value))
 }
 
 public func marginInline(_ value: CSS.Length) -> CSS.Property {
@@ -5814,11 +5809,11 @@ public func marginInline(_ value: CSS.Keyword.Auto) -> CSS.Property {
 
 // MARK: - Logical Padding Properties
 public func paddingBlockStart(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-block-start", intToString(value))
+  CSS.Property("padding-block-start", CSS.Length.dimension(value))
 }
 
 public func paddingBlockStart(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-block-start", doubleToString(value))
+  CSS.Property("padding-block-start", CSS.Length.dimension(value))
 }
 
 public func paddingBlockStart(_ value: CSS.Length) -> CSS.Property {
@@ -5834,11 +5829,11 @@ public func paddingBlockStart(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingBlockEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-block-end", intToString(value))
+  CSS.Property("padding-block-end", CSS.Length.dimension(value))
 }
 
 public func paddingBlockEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-block-end", doubleToString(value))
+  CSS.Property("padding-block-end", CSS.Length.dimension(value))
 }
 
 public func paddingBlockEnd(_ value: CSS.Length) -> CSS.Property {
@@ -5854,11 +5849,11 @@ public func paddingBlockEnd(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingInlineStart(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-inline-start", intToString(value))
+  CSS.Property("padding-inline-start", CSS.Length.dimension(value))
 }
 
 public func paddingInlineStart(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-inline-start", doubleToString(value))
+  CSS.Property("padding-inline-start", CSS.Length.dimension(value))
 }
 
 public func paddingInlineStart(_ value: CSS.Length) -> CSS.Property {
@@ -5874,11 +5869,11 @@ public func paddingInlineStart(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingInlineEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-inline-end", intToString(value))
+  CSS.Property("padding-inline-end", CSS.Length.dimension(value))
 }
 
 public func paddingInlineEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-inline-end", doubleToString(value))
+  CSS.Property("padding-inline-end", CSS.Length.dimension(value))
 }
 
 public func paddingInlineEnd(_ value: CSS.Length) -> CSS.Property {
@@ -5894,11 +5889,11 @@ public func paddingInlineEnd(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func paddingBlock(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-block", intToString(value))
+  CSS.Property("padding-block", CSS.Length.dimension(value))
 }
 
 public func paddingBlock(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-block", doubleToString(value))
+  CSS.Property("padding-block", CSS.Length.dimension(value))
 }
 
 public func paddingBlock(_ value: CSS.Length) -> CSS.Property {
@@ -5922,11 +5917,11 @@ public func paddingBlock(_ s: CSS.LengthPercentage, _ e: CSS.LengthPercentage) -
 }
 
 public func paddingInline(_ value: Int) -> CSS.Property {
-  CSS.Property("padding-inline", intToString(value))
+  CSS.Property("padding-inline", CSS.Length.dimension(value))
 }
 
 public func paddingInline(_ value: Double) -> CSS.Property {
-  CSS.Property("padding-inline", doubleToString(value))
+  CSS.Property("padding-inline", CSS.Length.dimension(value))
 }
 
 public func paddingInline(_ value: CSS.Length) -> CSS.Property {
@@ -6077,7 +6072,7 @@ public func borderInlineEndColor(_ value: String) -> CSS.Property {
 // MARK: - Inset Shorthand
 
 public func inset(_ value: Int) -> CSS.Property {
-  CSS.Property("inset", intToString(value))
+  CSS.Property("inset", CSS.Length.dimension(value))
 }
 
 public func inset(_ value: CSS.Length) -> CSS.Property {
@@ -6116,7 +6111,7 @@ public func minInlineSize(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func minInlineSize(_ value: Int) -> CSS.Property {
-  CSS.Property("min-inline-size", intToString(value))
+  CSS.Property("min-inline-size", CSS.Length.dimension(value))
 }
 
 public func minBlockSize(_ value: CSS.Length) -> CSS.Property {
@@ -6162,11 +6157,11 @@ public func scrollMargin(_ value: CSS.Length) -> CSS.Property {
 }
 
 public func insetBlockStart(_ value: Int) -> CSS.Property {
-  CSS.Property("inset-block-start", intToString(value))
+  CSS.Property("inset-block-start", CSS.Length.dimension(value))
 }
 
 public func insetBlockStart(_ value: Double) -> CSS.Property {
-  CSS.Property("inset-block-start", doubleToString(value))
+  CSS.Property("inset-block-start", CSS.Length.dimension(value))
 }
 
 public func insetBlockStart(_ value: CSS.Length) -> CSS.Property {
@@ -6186,11 +6181,11 @@ public func insetBlockStart(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func insetBlockEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("inset-block-end", intToString(value))
+  CSS.Property("inset-block-end", CSS.Length.dimension(value))
 }
 
 public func insetBlockEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("inset-block-end", doubleToString(value))
+  CSS.Property("inset-block-end", CSS.Length.dimension(value))
 }
 
 public func insetBlockEnd(_ value: CSS.Length) -> CSS.Property {
@@ -6210,11 +6205,11 @@ public func insetBlockEnd(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func insetInlineStart(_ value: Int) -> CSS.Property {
-  CSS.Property("inset-inline-start", intToString(value))
+  CSS.Property("inset-inline-start", CSS.Length.dimension(value))
 }
 
 public func insetInlineStart(_ value: Double) -> CSS.Property {
-  CSS.Property("inset-inline-start", doubleToString(value))
+  CSS.Property("inset-inline-start", CSS.Length.dimension(value))
 }
 
 public func insetInlineStart(_ value: CSS.Length) -> CSS.Property {
@@ -6234,11 +6229,11 @@ public func insetInlineStart(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func insetInlineEnd(_ value: Int) -> CSS.Property {
-  CSS.Property("inset-inline-end", intToString(value))
+  CSS.Property("inset-inline-end", CSS.Length.dimension(value))
 }
 
 public func insetInlineEnd(_ value: Double) -> CSS.Property {
-  CSS.Property("inset-inline-end", doubleToString(value))
+  CSS.Property("inset-inline-end", CSS.Length.dimension(value))
 }
 
 public func insetInlineEnd(_ value: CSS.Length) -> CSS.Property {
@@ -6259,11 +6254,11 @@ public func insetInlineEnd(_ value: CSS.Keyword.Auto) -> CSS.Property {
 
 // MARK: - Logical Size Properties
 public func inlineSize(_ value: Int) -> CSS.Property {
-  CSS.Property("inline-size", intToString(value))
+  CSS.Property("inline-size", CSS.Length.dimension(value))
 }
 
 public func inlineSize(_ value: Double) -> CSS.Property {
-  CSS.Property("inline-size", doubleToString(value))
+  CSS.Property("inline-size", CSS.Length.dimension(value))
 }
 
 public func inlineSize(_ value: CSS.Length) -> CSS.Property {
@@ -6279,11 +6274,11 @@ public func inlineSize(_ value: CSS.LengthPercentage) -> CSS.Property {
 }
 
 public func blockSize(_ value: Int) -> CSS.Property {
-  CSS.Property("block-size", intToString(value))
+  CSS.Property("block-size", CSS.Length.dimension(value))
 }
 
 public func blockSize(_ value: Double) -> CSS.Property {
-  CSS.Property("block-size", doubleToString(value))
+  CSS.Property("block-size", CSS.Length.dimension(value))
 }
 
 public func blockSize(_ value: CSS.Length) -> CSS.Property {
@@ -6303,11 +6298,11 @@ public func blockSize(_ value: CSS.Keyword.Auto) -> CSS.Property {
 }
 
 public func borderInlineStartWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-inline-start-width", "\(value)")
+  CSS.Property("border-inline-start-width", CSS.Length.dimension(value))
 }
 
 public func borderInlineEndWidth(_ value: Int) -> CSS.Property {
-  CSS.Property("border-inline-end-width", "\(value)")
+  CSS.Property("border-inline-end-width", CSS.Length.dimension(value))
 }
 
 /// `contain`: what of the element the page treats as independent of the
@@ -6331,12 +6326,12 @@ public func contentVisibility(_ value: CSS.ContentVisibility) -> CSS.Property {
 /// `contain-intrinsic-size: auto <length>`: the size the element last
 /// rendered at, else `length`, while its contents are skipped.
 public func containIntrinsicSize(auto length: CSS.Length) -> CSS.Property {
-  CSS.Property("contain-intrinsic-size", "auto " + length.value)
+  CSS.Property("contain-intrinsic-size", stringJoin(["auto ", length.value], separator: ""))
 }
 
 /// `contain-intrinsic-block-size: auto <length>`: the block size the
 /// element last rendered at, else `length`, while its contents are
 /// skipped; its inline size is left to its container (a stretched block).
 public func containIntrinsicBlockSize(auto length: CSS.Length) -> CSS.Property {
-  CSS.Property("contain-intrinsic-block-size", "auto " + length.value)
+  CSS.Property("contain-intrinsic-block-size", stringJoin(["auto ", length.value], separator: ""))
 }

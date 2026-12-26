@@ -58,4 +58,38 @@ final class HTMLPreTests: XCTestCase {
     )
     XCTAssertEqual(element.render(), "<pre>\n\nline 1\nline 2</pre>")
   }
+
+  func testNestedDocumentFragmentsInsidePreEmitNoInsertedWhitespace() {
+    let directFragment = pre {
+      DOM.DocumentFragment([
+        DOM.Text("12"),
+        DOM.Text("34"),
+      ])
+    }
+    XCTAssertEqual(directFragment.render(), "<pre>1234</pre>")
+
+    let nestedFragment = pre {
+      DOM.DocumentFragment([
+        DOM.DocumentFragment([DOM.Text("1"), DOM.Text("2")]),
+        DOM.DocumentFragment([DOM.Text("3"), DOM.Text("4")]),
+      ])
+    }
+    XCTAssertEqual(nestedFragment.render(), "<pre>1234</pre>")
+
+    let mixedElementFragment = pre {
+      DOM.DocumentFragment([
+        span("a"),
+        span("b"),
+      ])
+    }
+    XCTAssertEqual(mixedElementFragment.render(), "<pre><span>a</span><span>b</span></pre>")
+
+    let previous = DOM.prettyHTML
+    DOM.prettyHTML = true
+    defer { DOM.prettyHTML = previous }
+
+    XCTAssertEqual(directFragment.render(), "<pre>1234</pre>")
+    XCTAssertEqual(nestedFragment.render(), "<pre>1234</pre>")
+    XCTAssertEqual(mixedElementFragment.render(), "<pre><span>a</span><span>b</span></pre>")
+  }
 }

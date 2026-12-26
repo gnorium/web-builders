@@ -8,6 +8,7 @@ import WebTypes
 public protocol HTMLElementBuildable {
   var attributes: [(String, String)] { get }
   func addingAttribute(_ key: String, _ value: String) -> Self
+  func removingAttribute(_ key: String) -> Self
 }
 
 /// Central helper for processing style blocks with prefix support.
@@ -89,7 +90,7 @@ public func processStyleBlock(
         if stringIsEmpty(replaced) {
           if effectiveInlineDecl == nil { effectiveInlineDecl = CSSOM.CSSStyleDeclaration() }
           sr.style.forEach { prop, val, pri in
-            effectiveInlineDecl?.setProperty(prop, val, pri)
+            effectiveInlineDecl?.appendProperty(prop, val, pri)
           }
           for nested in sr.nestedRules {
             if let nestedSR = nested as? CSSOM.CSSStyleRule {
@@ -99,7 +100,7 @@ public func processStyleBlock(
                 : nTrimmed
               if stringIsEmpty(nReplaced) {
                 nestedSR.style.forEach { prop, val, pri in
-                  effectiveInlineDecl?.setProperty(prop, val, pri)
+                  effectiveInlineDecl?.appendProperty(prop, val, pri)
                 }
                 for deep in nestedSR.nestedRules { filteredRules.append(deep) }
               } else {
@@ -492,8 +493,12 @@ extension HTMLElementBuildable {
   }
 
   // Boolean attributes
+  public func addingBooleanAttribute(_ key: String, _ value: Bool) -> Self {
+    value ? addingAttribute(key, key) : removingAttribute(key)
+  }
+
   public func hidden(_ value: Bool = true) -> Self {
-    value ? addingAttribute("hidden", "hidden") : self
+    addingBooleanAttribute("hidden", value)
   }
 
   public func draggable(_ value: Bool = true) -> Self {
@@ -515,7 +520,10 @@ extension HTMLElementBuildable {
   }
 
   public func setAttribute(_ name: String, _ value: Bool) -> Self {
-    addingAttribute(name, value ? "true" : "false")
+    if HTMLAttributeName.isHTMLBooleanAttribute(name) {
+      return addingBooleanAttribute(name, value)
+    }
+    return addingAttribute(name, value ? "true" : "false")
   }
 
   public func setAttribute(_ name: String, _ value: Int) -> Self {

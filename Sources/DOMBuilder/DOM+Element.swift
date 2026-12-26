@@ -9,6 +9,14 @@ extension DOM {
     public var children: [Node]
     public let selfClosing: Bool
     public let inline: Bool
+    #if SERVER
+      /// Pre-registered static icon symbol (`id`, `viewBox`, `shapes`). When set
+      /// on an `<svg>` element rendered under an active `IconSprite` (unless
+      /// opted out via `data-sprite="false"`), serialization registers this
+      /// symbol in O(1) and emits `<use href="#...">` without traversing children
+      /// or computing an FNV-1a hash.
+      public var staticSpriteSymbol: (id: String, viewBox: String, shapes: String)? = nil
+    #endif
 
     public init(
       ns: DOM.Namespace,
@@ -37,14 +45,34 @@ extension DOM {
       super.init(id: id)
     }
 
+    /// Attaches a pre-registered static SVG sprite symbol on the server so
+    /// repeated icon renders skip child geometry traversal and FNV-1a hashing.
+    /// No-op on `CLIENT` (zero WASM overhead).
+    @discardableResult
+    public func spriteSymbol(id: String, viewBox: String, shapes: String) -> Self {
+      #if SERVER
+        staticSpriteSymbol = (id: id, viewBox: viewBox, shapes: shapes)
+      #endif
+      return self
+    }
+
     #if SERVER
     public override func render(indent: Int = 0) -> String {
-      IconSprite.rendering { out in write(to: &out, indent: indent) }
+      let hint = tag == "html" ? 32_768 : (tag == "body" ? 16_384 : 0)
+      return IconSprite.rendering(initialCapacity: hint) { out in write(to: &out, indent: indent) }
     }
 
     /// `render(indent:)`, appended to `out`: the same bytes, without building
     /// a String per element (`Node.write(to:indent:)`).
     public override func write(to out: inout String, indent: Int) {
+      write(to: &out, indent: indent, packed: false, preserveWhitespace: false)
+    }
+
+    public override func write(to out: inout String, indent: Int, packed: Bool) {
+      write(to: &out, indent: indent, packed: packed, preserveWhitespace: packed)
+    }
+
+    override func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
       if selfClosing {
         out.append("<"); out.append(tag); writeAttributes(to: &out); out.append("/>")
         return
@@ -56,17 +84,31 @@ extension DOM {
       // blocks, and in an SVG, whitespace draws nothing and is dropped.
       // An inline element, or one holding text, ran its children together
       // as written, and still does.
-      let packed = inline || tag == "textarea" || tag == "pre" || children.contains { $0 is Text }
+      let preserves = preserveWhitespace || tag == "textarea" || tag == "pre"
+      let isPacked = packed || preserves || inline || Self.containsDirectText(children)
       // A static icon: its shapes once, as the page's symbol (`IconSprite`).
-      if tag == "svg", let sprite = IconSprite.current, IconSprite.spritable(self) {
-        var shapes = ""
-        for child in children { child.write(to: &shapes, indent: 0) }
-        let id = sprite.id(viewBox: attributes.first { $0.0 == "viewBox" }?.1 ?? "", shapes: shapes)
-        out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#"); out.append(id)
-        out.append("\"></use></svg>")
-        return
+      if tag == "svg", let sprite = IconSprite.current {
+        if let sym = staticSpriteSymbol, !IconSprite.optsOut(self) {
+          sprite.register(id: sym.id, viewBox: sym.viewBox, shapes: sym.shapes)
+          out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#")
+          appendEscapedHTML(sym.id, quotes: true, to: &out)
+          out.append("\"></use></svg>")
+          return
+        }
+        if IconSprite.spritable(self) {
+          var shapes = ""
+          shapes.reserveCapacity(256)
+          for child in children {
+            child.write(to: &shapes, indent: 0, packed: false, preserveWhitespace: false)
+          }
+          let id = sprite.id(viewBox: attributes.first { $0.0 == "viewBox" }?.1 ?? "", shapes: shapes)
+          out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#")
+          appendEscapedHTML(id, quotes: true, to: &out)
+          out.append("\"></use></svg>")
+          return
+        }
       }
-      if DOM.prettyHTML, !packed, !children.isEmpty {
+      if DOM.prettyHTML, !isPacked, !children.isEmpty {
         writePretty(to: &out, indent: indent)
         return
       }
@@ -76,18 +118,24 @@ extension DOM {
       if (tag == "textarea" || tag == "pre"), Self.startsWithNewline(children) {
         out.append("\n")
       }
-      if tag == "body", let sprite = IconSprite.current {
+      if tag == "svg", children.isEmpty, let sym = staticSpriteSymbol {
+        out.append(sym.shapes)
+      } else if tag == "body", let sprite = IconSprite.current {
         var bodyContent = ""
+        bodyContent.reserveCapacity(min(max(4096, children.count * 256), 65_536))
         for (index, child) in children.enumerated() {
-          if !packed, index > 0, Self.spaced(children[index - 1], child) { bodyContent.append(" ") }
-          child.write(to: &bodyContent, indent: 0)
+          if !isPacked, index > 0, Self.spaced(children[index - 1], child) { bodyContent.append(" ") }
+          let childPacked = (child is DocumentFragment) ? isPacked : preserves
+          child.write(to: &bodyContent, indent: 0, packed: childPacked, preserveWhitespace: preserves)
         }
+        out.reserveCapacity(out.utf8.count + sprite.estimatedPendingBytes + bodyContent.utf8.count + 8)
         sprite.writeRest(to: &out)
         out.append(bodyContent)
       } else {
         for (index, child) in children.enumerated() {
-          if !packed, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
-          child.write(to: &out, indent: 0)
+          if !isPacked, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
+          let childPacked = (child is DocumentFragment) ? isPacked : preserves
+          child.write(to: &out, indent: 0, packed: childPacked, preserveWhitespace: preserves)
         }
       }
       out.append("</"); out.append(tag); out.append(">")
@@ -102,12 +150,15 @@ extension DOM {
       var written = 0
       if tag == "body", let sprite = IconSprite.current {
         var bodyContent = ""
+        bodyContent.reserveCapacity(min(max(4096, children.count * 256), 65_536))
         for child in children {
           bodyContent.append("\n")
           let before = bodyContent.utf8.count
           child.write(to: &bodyContent, indent: indent + 1)
           if bodyContent.utf8.count == before { bodyContent.unicodeScalars.removeLast() } else { written += 1 }
         }
+        out.reserveCapacity(
+          out.utf8.count + sprite.estimatedPendingBytes + bodyContent.utf8.count + max(indent + 1, 0) * 2 + 16)
         if sprite.hasPending {
           out.append("\n")
           for _ in 0..<max(indent + 1, 0) { out.append("  ") }
@@ -276,6 +327,19 @@ extension DOM {
       return false
     }
 
+    /// Whether `nodes` contains a direct `DOM.Text` node, peering transparently
+    /// through nested `DOM.DocumentFragment` composition boundaries.
+    internal static func containsDirectText(_ nodes: [Node]) -> Bool {
+      var stack = nodes
+      while let node = stack.popLast() {
+        if node is Text { return true }
+        if let fragment = node as? DocumentFragment {
+          stack.append(contentsOf: fragment.children)
+        }
+      }
+      return false
+    }
+
     public override var nodeType: HTML.NodeType { .elementNode }
 
     @discardableResult
@@ -289,6 +353,23 @@ extension DOM {
       attributes.removeAll { stringEquals($0.0, key) }
       attributes.append((key, value))
       return self
+    }
+
+    @discardableResult
+    open func removingAttribute(_ key: String) -> Self {
+      #if CLIENT
+        if id >= 0 {
+          removeAttribute(key)
+          return self
+        }
+      #endif
+      attributes.removeAll { stringEquals($0.0, key) }
+      return self
+    }
+
+    @discardableResult
+    open func addingBooleanAttribute(_ key: String, _ value: Bool) -> Self {
+      value ? addingAttribute(key, key) : removingAttribute(key)
     }
 
     #if CLIENT
@@ -398,12 +479,34 @@ extension DOM {
 
       @discardableResult
       public func setAttribute(_ name: HTMLAttributeName, _ value: Bool) -> Self {
-        return setAttribute(name.rawValue, value ? "true" : "false")
+        if name.isBooleanAttribute {
+          if id < 0 { return addingBooleanAttribute(name.rawValue, value) }
+          if value {
+            return setAttribute(name.rawValue, "")
+          } else {
+            removeAttribute(name.rawValue)
+            return self
+          }
+        }
+        let text = value ? "true" : "false"
+        if id < 0 { return addingAttribute(name.rawValue, text) }
+        return setAttribute(name.rawValue, text)
       }
 
       @discardableResult
       open func setAttribute(_ name: String, _ value: Bool) -> Self {
-        return setAttribute(name, value ? "true" : "false")
+        if HTMLAttributeName.isHTMLBooleanAttribute(name) {
+          if id < 0 { return addingBooleanAttribute(name, value) }
+          if value {
+            return setAttribute(name, "")
+          } else {
+            removeAttribute(name)
+            return self
+          }
+        }
+        let text = value ? "true" : "false"
+        if id < 0 { return addingAttribute(name, text) }
+        return setAttribute(name, text)
       }
 
       public func contains(_ other: Element) -> Bool {
@@ -442,28 +545,23 @@ extension DOM {
       open var clientTop: Double { element_clientTop(id) }
 
       public var firstElementChild: Element? {
-        let resultID = element_firstElementChild(id)
-        return resultID >= 0 ? Element(id: resultID) : nil
+        DOM.Node.bridgedElement(id: element_firstElementChild(id))
       }
 
       public var lastElementChild: Element? {
-        let resultID = element_lastElementChild(id)
-        return resultID >= 0 ? Element(id: resultID) : nil
+        DOM.Node.bridgedElement(id: element_lastElementChild(id))
       }
 
       public var previousElementSibling: Element? {
-        let resultID = element_previousElementSibling(id)
-        return resultID >= 0 ? Element(id: resultID) : nil
+        DOM.Node.bridgedElement(id: element_previousElementSibling(id))
       }
 
       public var nextElementSibling: Element? {
-        let resultID = element_nextElementSibling(id)
-        return resultID >= 0 ? Element(id: resultID) : nil
+        DOM.Node.bridgedElement(id: element_nextElementSibling(id))
       }
 
       public var firstChild: Element? {
-        let childID = element_firstChild(id)
-        return childID >= 0 ? Element(id: childID) : nil
+        DOM.Node.bridgedElement(id: element_firstChild(id))
       }
 
       open func scrollBy(x: Double, y: Double) { element_scrollBy(id, x, y) }
@@ -774,7 +872,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
 
 #if CLIENT
   private enum RenderFrame {
-    case node(DOM.Node)
+    case node(DOM.Node, packed: Bool, preserveWhitespace: Bool)
     case space
     case closeTag(String)
   }
@@ -782,7 +880,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
   /// Appends compact HTML for `root` into `out` iteratively (zero call-stack
   /// recursion) with single-pass escaping and `#if SERVER`-identical spacing.
   internal func appendRenderedHTML(_ root: DOM.Node, to out: inout [UInt8]) {
-    var stack: [RenderFrame] = [.node(root)]
+    var stack: [RenderFrame] = [.node(root, packed: false, preserveWhitespace: false)]
     stack.reserveCapacity(64)
     while let frame = stack.popLast() {
       switch frame {
@@ -793,7 +891,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
         out.append(47)  // '/'
         out.append(contentsOf: tag.utf8)
         out.append(62)  // '>'
-      case .node(let node):
+      case .node(let node, let parentPacked, let parentPreserve):
         if let text = node as? DOM.Text {
           if text.isRaw {
             out.append(contentsOf: text.content.utf8)
@@ -840,19 +938,16 @@ public func escapeHTMLTextContent(_ value: String) -> String {
               out.append(62)  // '>'
             } else {
               stack.append(.closeTag(effectiveTag))
-              var packed = element.inline || preservesLeadingNewline
-              if !packed {
-                for child in children {
-                  if child is DOM.Text {
-                    packed = true
-                    break
-                  }
-                }
-              }
+              let preserves = parentPreserve || preservesLeadingNewline
+              let isPacked =
+                parentPacked || preserves || element.inline
+                || DOM.Element.containsDirectText(children)
               var i = children.count - 1
               while i >= 0 {
-                stack.append(.node(children[i]))
-                if !packed && i > 0 && DOM.Element.spaced(children[i - 1], children[i]) {
+                let child = children[i]
+                let childPacked = (child is DOM.DocumentFragment) ? isPacked : preserves
+                stack.append(.node(child, packed: childPacked, preserveWhitespace: preserves))
+                if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
                   stack.append(.space)
                 }
                 i -= 1
@@ -861,10 +956,13 @@ public func escapeHTMLTextContent(_ value: String) -> String {
           }
         } else if let fragment = node as? DOM.DocumentFragment {
           let children = fragment.children
+          let isPacked = parentPacked || parentPreserve
           var i = children.count - 1
           while i >= 0 {
-            stack.append(.node(children[i]))
-            if i > 0 && DOM.Element.spaced(children[i - 1], children[i]) {
+            let child = children[i]
+            let childPacked = (child is DOM.DocumentFragment) ? isPacked : parentPreserve
+            stack.append(.node(child, packed: childPacked, preserveWhitespace: parentPreserve))
+            if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
               stack.append(.space)
             }
             i -= 1
@@ -904,5 +1002,20 @@ public func escapeHTMLTextContent(_ value: String) -> String {
       }
     }
     out.append(String(decoding: bytes, as: UTF8.self))
+  }
+
+  extension DOM.Node {
+    /// Renders the subtree into a pre-reserved UTF-8 `String` buffer to avoid
+    /// repeated geometric reallocations on large server-rendered pages.
+    public func render(initialCapacity: Int, indent: Int = 0) -> String {
+      DOM.IconSprite.rendering(initialCapacity: initialCapacity) { out in
+        write(to: &out, indent: indent)
+      }
+    }
+
+    /// Renders the subtree into UTF-8 bytes using a pre-reserved backing buffer.
+    public func renderUTF8(initialCapacity: Int = 4096, indent: Int = 0) -> [UInt8] {
+      Array(render(initialCapacity: initialCapacity, indent: indent).utf8)
+    }
   }
 #endif

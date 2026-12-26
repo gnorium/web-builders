@@ -27,7 +27,9 @@ private func domToXML(_ element: DOM.Element) -> XML.Element {
         hasElementChild = true
         converted.append(domToXML(el))
       } else if let text = child as? DOM.Text {
-        converted.append(XML.Text(text.content))
+        if !stringIsEmpty(text.content) {
+          converted.append(XML.Text(text.content))
+        }
       }
     }
   }

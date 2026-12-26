@@ -20,7 +20,7 @@ extension HTML.HTMLVideoElement {
   public func height(_ value: Int) -> Self { addingAttribute("height", intToString(value)) }
   public func poster(_ value: String) -> Self { addingAttribute("poster", value) }
   public func playsinline(_ value: Bool = true) -> Self {
-    value ? addingAttribute("playsinline", "playsinline") : self
+    addingBooleanAttribute("playsinline", value)
   }
 }
 

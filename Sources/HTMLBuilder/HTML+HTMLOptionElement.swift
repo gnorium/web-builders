@@ -40,7 +40,7 @@ extension HTML {
 extension HTML.HTMLOptionElement {
   public func label(_ value: String) -> Self { addingAttribute("label", value) }
   public func selected(_ value: Bool = true) -> Self {
-    value ? addingAttribute("selected", "selected") : self
+    addingBooleanAttribute("selected", value)
   }
   public func value(_ value: String) -> Self { addingAttribute("value", value) }
 }

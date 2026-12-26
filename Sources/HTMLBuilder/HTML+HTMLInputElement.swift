@@ -89,13 +89,13 @@ extension HTML.HTMLInputElement {
   public func pattern(_ value: String) -> Self { addingAttribute("pattern", value) }
   public func placeholder(_ value: String) -> Self { addingAttribute("placeholder", value) }
   public func required(_ value: Bool = true) -> Self {
-    value ? addingAttribute("required", "required") : self
+    addingBooleanAttribute("required", value)
   }
   public func checked(_ value: Bool = true) -> Self {
-    value ? addingAttribute("checked", "checked") : self
+    addingBooleanAttribute("checked", value)
   }
   public func autofocus(_ value: Bool = true) -> Self {
-    value ? addingAttribute("autofocus", "autofocus") : self
+    addingBooleanAttribute("autofocus", value)
   }
   public func autocomplete(_ value: String) -> Self { addingAttribute("autocomplete", value) }
   public func autocomplete(_ value: HTML.Input.Autocomplete) -> Self {
@@ -108,7 +108,7 @@ extension HTML.HTMLInputElement {
   public func step(_ value: Int) -> Self { addingAttribute("step", intToString(value)) }
   public func step(_ value: Double) -> Self { addingAttribute("step", doubleToString(value)) }
   public func readonly(_ value: Bool = true) -> Self {
-    value ? addingAttribute("readonly", "readonly") : self
+    addingBooleanAttribute("readonly", value)
   }
 }
 

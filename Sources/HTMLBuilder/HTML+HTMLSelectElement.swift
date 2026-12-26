@@ -33,15 +33,15 @@ extension HTML {
 extension HTML.HTMLSelectElement {
   public func autocomplete(_ value: String) -> Self { addingAttribute("autocomplete", value) }
   public func autofocus(_ value: Bool = true) -> Self {
-    value ? addingAttribute("autofocus", "autofocus") : self
+    addingBooleanAttribute("autofocus", value)
   }
   public func form(_ value: String) -> Self { addingAttribute("form", value) }
   public func multiple(_ value: Bool = true) -> Self {
-    value ? addingAttribute("multiple", "multiple") : self
+    addingBooleanAttribute("multiple", value)
   }
   public func name(_ value: String) -> Self { addingAttribute("name", value) }
   public func required(_ value: Bool = true) -> Self {
-    value ? addingAttribute("required", "required") : self
+    addingBooleanAttribute("required", value)
   }
   public func size(_ value: Int) -> Self { addingAttribute("size", intToString(value)) }
 }

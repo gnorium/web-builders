@@ -23,29 +23,106 @@ extension XML {
     }
 
     public func render(indent: Int = 0) -> String {
-      render(indent: indent, extraAttributes: [])
+      render(indent: indent, extraAttributes: [], compact: false, preserveSpace: false, isSVG: false)
     }
 
-    func render(indent: Int, extraAttributes: [(String, String)]) -> String {
-      let ind = stringRepeating(" ", count: indent * 2)
+    func render(indent: Int, extraAttributes: [(String, String)], isSVG: Bool = false) -> String {
+      render(indent: indent, extraAttributes: extraAttributes, compact: false, preserveSpace: false, isSVG: isSVG)
+    }
+
+    private func latestAttributeValue(_ key: String, extraAttributes: [(String, String)]) -> String? {
+      var found: String? = nil
+      for (attrKey, attrValue) in attributes {
+        if stringEquals(attrKey, key) {
+          found = attrValue
+        }
+      }
+      for (attrKey, attrValue) in extraAttributes {
+        if stringEquals(attrKey, key) {
+          found = attrValue
+        }
+      }
+      return found
+    }
+
+    private static func isSVGTextContainerName(_ elementName: String) -> Bool {
+      stringEquals(elementName, "text")
+        || stringEquals(elementName, "tspan")
+        || stringEquals(elementName, "textPath")
+        || stringEquals(elementName, "tref")
+        || stringEquals(elementName, "altGlyph")
+    }
+
+    func render(
+      indent: Int,
+      extraAttributes: [(String, String)],
+      compact: Bool,
+      preserveSpace: Bool = false,
+      isSVG: Bool = false
+    ) -> String {
+      let ind = compact ? "" : stringRepeating(" ", count: indent * 2)
       let attrStr = attributeString(extraAttributes: extraAttributes)
-      if let t = text, !stringIsEmpty(t), children.isEmpty {
-        return "\(ind)<\(name)\(attrStr)>\(xmlEscape(t))</\(name)>"
+
+      var effectiveIsSVG = isSVG
+      if let xmlns = latestAttributeValue("xmlns", extraAttributes: extraAttributes) {
+        effectiveIsSVG = stringEquals(xmlns, "http://www.w3.org/2000/svg")
+      }
+
+      var effectivePreserveSpace = preserveSpace
+      if let xmlSpace = latestAttributeValue("xml:space", extraAttributes: extraAttributes) {
+        if stringEquals(xmlSpace, "preserve") {
+          effectivePreserveSpace = true
+        } else if stringEquals(xmlSpace, "default") {
+          effectivePreserveSpace = false
+        }
+      }
+
+      let isSVGTextContainer = effectiveIsSVG && Self.isSVGTextContainerName(name)
+
+      let hasOwnText: Bool
+      if let t = text, !stringIsEmpty(t) {
+        hasOwnText = true
+      } else {
+        hasOwnText = false
       }
       var hasTextChild = false
-      for child in children {
-        if child is XML.Text {
-          hasTextChild = true
-          break
+      if !compact && !effectivePreserveSpace && !isSVGTextContainer && !hasOwnText {
+        for child in children {
+          if child is XML.Text {
+            hasTextChild = true
+            break
+          }
         }
       }
-      if hasTextChild {
-        var inner = StringBuffer()
-        if let t = text { inner.append(xmlEscape(t)) }
-        for child in children {
-          inner.append(child.render(indent: 0))
+      if compact || effectivePreserveSpace || isSVGTextContainer || hasOwnText || hasTextChild {
+        var out = StringBuffer()
+        if !compact { out.append(ind) }
+        out.append("<")
+        out.append(name)
+        out.append(attrStr)
+        out.append(">")
+        if let t = text, !stringIsEmpty(t) {
+          out.append(xmlEscape(t))
         }
-        return "\(ind)<\(name)\(attrStr)>\(inner.build())</\(name)>"
+        for child in children {
+          if child is XML.Text || child is XML.Comment {
+            out.append(child.render(indent: 0))
+          } else {
+            out.append(
+              child.render(
+                indent: 0,
+                extraAttributes: [],
+                compact: true,
+                preserveSpace: effectivePreserveSpace,
+                isSVG: effectiveIsSVG
+              )
+            )
+          }
+        }
+        out.append("</")
+        out.append(name)
+        out.append(">")
+        return out.build()
       }
       var out = StringBuffer()
       out.append(ind)
@@ -53,12 +130,23 @@ extension XML {
       out.append(name)
       out.append(attrStr)
       out.append(">")
-      if let t = text { out.append(xmlEscape(t)) }
       if !children.isEmpty {
         out.append("\n")
         for (idx, child) in children.enumerated() {
           if idx > 0 { out.append("\n") }
-          out.append(child.render(indent: indent + 1))
+          if child is XML.Text || child is XML.Comment {
+            out.append(child.render(indent: indent + 1))
+          } else {
+            out.append(
+              child.render(
+                indent: indent + 1,
+                extraAttributes: [],
+                compact: false,
+                preserveSpace: effectivePreserveSpace,
+                isSVG: effectiveIsSVG
+              )
+            )
+          }
         }
         out.append("\n")
         out.append(ind)

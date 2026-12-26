@@ -39,17 +39,62 @@ extension DOM {
       open func write(to out: inout String, indent: Int) {
         out.append(render(indent: indent))
       }
+
+      /// Appends rendered HTML to `out` while propagating packed /
+      /// whitespace-preserving context transparently through composition
+      /// boundaries such as `DOM.DocumentFragment`.
+      open func write(to out: inout String, indent: Int, packed: Bool) {
+        write(to: &out, indent: indent)
+      }
+
+      internal func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
+        write(to: &out, indent: indent, packed: packed || preserveWhitespace)
+      }
     #endif
-    open var nodeType: HTML.NodeType { .textNode }
+
+    open var nodeType: HTML.NodeType {
+      #if CLIENT
+        if id >= 0 {
+          return HTML.NodeType(rawValue: Int(dom_nodeType(id))) ?? .textNode
+        }
+      #endif
+      return .textNode
+    }
+
+    public nonisolated(unsafe) static var elementFactory: (@Sendable (Int32) -> DOM.Element)? = nil
+
+    public static func bridgedElement(id: Int32) -> DOM.Element? {
+      guard id >= 0 else { return nil }
+      if let factory = elementFactory { return factory(id) }
+      return DOM.Element(id: id)
+    }
+
+    public static func bridged(nodeType: Int32, id: Int32) -> DOM.Node? {
+      guard id >= 0 else { return nil }
+      switch nodeType {
+      case 1: return bridgedElement(id: id)
+      case 3: return DOM.Text(id: id)
+      case 4: return DOM.CDATASection(id: id)
+      case 7: return DOM.ProcessingInstruction(id: id)
+      case 8: return DOM.Comment(id: id)
+      case 9: return DOM.DocumentNode(id: id)
+      case 10: return DOM.DocumentType(id: id)
+      case 11: return DOM.DocumentFragment(id: id)
+      default: return DOM.Node(id: id)
+      }
+    }
 
     #if CLIENT
+      public static func bridged(id: Int32) -> DOM.Node? {
+        guard id >= 0 else { return nil }
+        return bridged(nodeType: dom_nodeType(id), id: id)
+      }
+
       public var parentNode: Node? {
-        let parentID = node_parentElement(id)
-        return parentID >= 0 ? Node(id: parentID) : nil
+        DOM.Node.bridged(id: dom_parentNode(id))
       }
       public var parentElement: Element? {
-        let parentID = node_parentElement(id)
-        return parentID >= 0 ? Element(id: parentID) : nil
+        DOM.Node.bridgedElement(id: node_parentElement(id))
       }
       public func contains(_ other: Node) -> Bool {
         return node_contains(id, other.id) != 0
@@ -65,9 +110,35 @@ extension DOM {
       }
     #endif
   }
+
+  open class Comment: Node, @unchecked Sendable {
+    public override var nodeType: HTML.NodeType { .commentNode }
+  }
+
+  open class DocumentNode: Node, @unchecked Sendable {
+    public override var nodeType: HTML.NodeType { .documentNode }
+  }
+
+  open class DocumentType: Node, @unchecked Sendable {
+    public override var nodeType: HTML.NodeType { .documentTypeNode }
+  }
+
+  open class ProcessingInstruction: Node, @unchecked Sendable {
+    public override var nodeType: HTML.NodeType { .processingInstructionNode }
+  }
+
+  open class CDATASection: Node, @unchecked Sendable {
+    public override var nodeType: HTML.NodeType { .cdataSectionNode }
+  }
 }
 
 #if CLIENT
+  @_extern(wasm, module: "env", name: "node_nodeType")
+  func dom_nodeType(_ nodeID: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "node_parentNode")
+  func dom_parentNode(_ nodeID: Int32) -> Int32
+
   @_extern(wasm, module: "env", name: "element_insertBefore")
   func node_insertBefore(_ parentID: Int32, _ childID: Int32, _ referenceID: Int32)
 

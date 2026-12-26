@@ -200,7 +200,7 @@ public indirect enum JSStatement: JSContent {
       return "\(ind)(function() {\n\(bodyLines)\n\(ind)})();"
 
     case .await(let expr):
-      return "\(ind)await \(expr.render(indent: indent))"
+      return "\(ind)\(JSExpression.awaitExpression(expr).render(indent: indent))"
 
     case .raw(let content):
       return "\(ind)\(content)"

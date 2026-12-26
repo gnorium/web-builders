@@ -25,7 +25,7 @@ extension HTML.HTMLTrackElement {
   public func srclang(_ value: String) -> Self { addingAttribute("srclang", value) }
   public func label(_ value: String) -> Self { addingAttribute("label", value) }
   public func `default`(_ value: Bool = true) -> Self {
-    value ? addingAttribute("default", "default") : self
+    addingBooleanAttribute("default", value)
   }
 }
 

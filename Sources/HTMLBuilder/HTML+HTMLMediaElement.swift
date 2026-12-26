@@ -19,13 +19,13 @@ extension HTML.HTMLMediaElement {
   public func src(_ value: String) -> Self { addingAttribute("src", value) }
   public func preload(_ value: String) -> Self { addingAttribute("preload", value) }
   public func autoplay(_ value: Bool = true) -> Self {
-    value ? addingAttribute("autoplay", "autoplay") : self
+    addingBooleanAttribute("autoplay", value)
   }
-  public func loop(_ value: Bool = true) -> Self { value ? addingAttribute("loop", "loop") : self }
+  public func loop(_ value: Bool = true) -> Self { addingBooleanAttribute("loop", value) }
   public func muted(_ value: Bool = true) -> Self {
-    value ? addingAttribute("muted", "muted") : self
+    addingBooleanAttribute("muted", value)
   }
   public func controls(_ value: Bool = true) -> Self {
-    value ? addingAttribute("controls", "controls") : self
+    addingBooleanAttribute("controls", value)
   }
 }

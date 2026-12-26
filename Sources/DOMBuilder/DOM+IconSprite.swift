@@ -12,6 +12,11 @@ import WebTypes
     /// an animated chevron is no `…-icon-view`, and an icon may opt out
     /// (`data-sprite="false"`).
     ///
+    /// Hot static icon views may pre-register their canonical symbol via
+    /// `DOM.Element.spriteSymbol(id:viewBox:shapes:)` so rendering skips child
+    /// geometry traversal, intermediate string serialization, and FNV-1a
+    /// hashing entirely.
+    ///
     /// Each top-level render collects its own (`IconSprite.rendering`) and
     /// writes them at the start of a page's `<body>`, else at the start of a
     /// fragment, so every `<symbol>` is parsed before the first `<use>` that
@@ -25,24 +30,39 @@ import WebTypes
       private var symbols: [(id: String, viewBox: String, shapes: String)] = []
       private var ids: Set<String> = []
       private var written = 0
+      private var pendingEstimatedBytes = 0
+
+      /// Number of dynamic FNV-1a symbol hashes computed during this render.
+      /// Icons registered via `DOM.Element.spriteSymbol(id:viewBox:shapes:)`
+      /// bypass dynamic hashing and leave this counter untouched.
+      public private(set) var hashComputationCount = 0
 
       /// Whether any collected definitions or symbols have not been written yet.
       var hasPending: Bool { defsWritten < defs.count || written < symbols.count }
+
+      /// Conservative UTF-8 byte estimate for the pending `<svg class="icon-sprite">` block.
+      var estimatedPendingBytes: Int {
+        hasPending ? pendingEstimatedBytes + 144 : 0
+      }
 
       /// `node` rendered by `write`, its sprite written before any `<use>`
       /// that references it (at the start of `<body>` for full pages, else at
       /// the start of the fragment); a render inside another's adds to the
       /// outer's.
-      static func rendering(_ write: (inout String) -> Void) -> String {
-        var out = ""
+      static func rendering(initialCapacity: Int = 0, _ write: (inout String) -> Void) -> String {
         if current != nil {
+          var out = ""
+          if initialCapacity > 0 { out.reserveCapacity(initialCapacity) }
           write(&out)
           return out
         }
         let sprite = IconSprite()
         var body = ""
+        if initialCapacity > 0 { body.reserveCapacity(initialCapacity) }
         $current.withValue(sprite) { write(&body) }
         if sprite.hasPending {
+          var out = ""
+          out.reserveCapacity(body.utf8.count + sprite.estimatedPendingBytes)
           sprite.writeRest(to: &out)
           out.append(body)
           return out
@@ -59,6 +79,7 @@ import WebTypes
         let content = $current.withValue(sprite) { body() }
         guard sprite.hasPending else { return content }
         var out = ""
+        out.reserveCapacity(content.utf8.count + sprite.estimatedPendingBytes)
         sprite.writeRest(to: &out)
         out.append(content)
         return out
@@ -68,19 +89,47 @@ import WebTypes
       /// directly inside `<svg class="icon-sprite">` before any `<symbol>`
       /// referencing it, so `url(#...)` resolves across `<use>` shadow trees.
       public func registerDef(id: String, markup: String) {
-        if ids.insert(id).inserted { defs.append((id, markup)) }
+        if ids.insert(id).inserted {
+          defs.append((id, markup))
+          pendingEstimatedBytes += markup.utf8.count
+        }
       }
 
       /// Registers a reusable `<symbol>` under an explicit `id`, emitted once
       /// per render.
       public func register(id: String, viewBox: String, shapes: String) {
-        if ids.insert(id).inserted { symbols.append((id, viewBox, shapes)) }
+        if ids.insert(id).inserted {
+          symbols.append((id, viewBox, shapes))
+          pendingEstimatedBytes += 40 + id.utf8.count + viewBox.utf8.count + shapes.utf8.count
+        }
+      }
+
+      /// Canonical symbol identifier (`"i" + 16-hex FNV-1a`) for `viewBox` and
+      /// `shapes`. Static icon views compute this once at type initialization
+      /// so per-render calls avoid re-serializing and re-hashing geometry.
+      public static func symbolID(viewBox: String, shapes: String) -> String {
+        var value: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in viewBox.utf8 {
+          value ^= UInt64(byte)
+          value = value &* 0x0000_0100_0000_01b3
+        }
+        value ^= 0x7c  // '|'
+        value = value &* 0x0000_0100_0000_01b3
+        for byte in shapes.utf8 {
+          value ^= UInt64(byte)
+          value = value &* 0x0000_0100_0000_01b3
+        }
+        return formatSymbolID(value)
       }
 
       /// The id of the symbol of these shapes, made the first time.
       func id(viewBox: String, shapes: String) -> String {
-        let id = "i" + Self.hash(viewBox + "|" + shapes)
-        if ids.insert(id).inserted { symbols.append((id, viewBox, shapes)) }
+        hashComputationCount += 1
+        let id = Self.symbolID(viewBox: viewBox, shapes: shapes)
+        if ids.insert(id).inserted {
+          symbols.append((id, viewBox, shapes))
+          pendingEstimatedBytes += 40 + id.utf8.count + viewBox.utf8.count + shapes.utf8.count
+        }
         return id
       }
 
@@ -106,19 +155,46 @@ import WebTypes
         }
         out.append("</svg>")
         written = symbols.count
+        pendingEstimatedBytes = 0
+      }
+
+      private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+      private static func formatSymbolID(_ value: UInt64) -> String {
+        let digits = hexDigits
+        return String(unsafeUninitializedCapacity: 17) { buffer in
+          buffer[0] = 0x69  // 'i'
+          for index in 0..<16 {
+            let shift = UInt64((15 - index) * 4)
+            buffer[index + 1] = digits[Int((value >> shift) & 0xf)]
+          }
+          return 17
+        }
       }
 
       /// FNV-1a, 64 bits, as hex: a symbol's id from what it draws.
-      static func hash(_ text: String) -> String {
+      public static func hash(_ text: String) -> String {
         var value: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in text.utf8 {
           value ^= UInt64(byte)
           value = value &* 0x0000_0100_0000_01b3
         }
-        let digits = Array("0123456789abcdef".utf8)
-        var out: [UInt8] = []
-        for shift in stride(from: 60, through: 0, by: -4) { out.append(digits[Int((value >> UInt64(shift)) & 0xf)]) }
-        return String(decoding: out, as: UTF8.self)
+        let digits = hexDigits
+        return String(unsafeUninitializedCapacity: 16) { buffer in
+          for index in 0..<16 {
+            let shift = UInt64((15 - index) * 4)
+            buffer[index] = digits[Int((value >> shift) & 0xf)]
+          }
+          return 16
+        }
+      }
+
+      /// Whether this `<svg>` explicitly opted out of icon spriting (`data-sprite="false"`).
+      static func optsOut(_ svg: Element) -> Bool {
+        for (name, value) in svg.attributes {
+          if name == "data-sprite", value == "false" { return true }
+        }
+        return false
       }
 
       /// The shapes an icon's symbol may hold, and the attributes they may

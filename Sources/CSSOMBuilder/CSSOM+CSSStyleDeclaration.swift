@@ -24,40 +24,50 @@ extension CSSOM {
       return stringJoin(parts, separator: " ")
     }
 
-    open func getPropertyValue(_ property: String) -> String {
-      for entry in entries {
-        if stringEquals(entry.0, property) { return entry.1 }
+    private func winningEntryIndex(for property: String) -> Int? {
+      var lastImportant: Int? = nil
+      var lastNormal: Int? = nil
+      for i in 0..<entries.count {
+        if stringEquals(entries[i].0, property) {
+          if entries[i].2 {
+            lastImportant = i
+          } else {
+            lastNormal = i
+          }
+        }
       }
-      return ""
+      return lastImportant ?? lastNormal
+    }
+
+    open func getPropertyValue(_ property: String) -> String {
+      guard let index = winningEntryIndex(for: property) else { return "" }
+      return entries[index].1
     }
 
     public func getPropertyPriority(_ property: String) -> String {
-      for entry in entries {
-        if stringEquals(entry.0, property) { return entry.2 ? "important" : "" }
-      }
-      return ""
+      guard let index = winningEntryIndex(for: property) else { return "" }
+      return entries[index].2 ? "important" : ""
+    }
+
+    /// Appends a declaration in exact source order without overwriting or
+    /// reordering earlier declarations. Used by `@CSSBuilder` so interleaved
+    /// shorthand/longhand properties and `!important` precedence follow CSS
+    /// Cascade Level 5 verbatim.
+    open func appendProperty(_ property: String, _ value: String, _ priority: String = "") {
+      let important = stringEquals(priority, "important")
+      entries.append((property, value, important))
     }
 
     open func setProperty(_ property: String, _ value: String, _ priority: String = "") {
       let important = stringEquals(priority, "important")
-      for i in 0..<entries.count {
-        if stringEquals(entries[i].0, property) {
-          entries[i] = (property, value, important)
-          return
-        }
-      }
+      entries.removeAll { stringEquals($0.0, property) }
       entries.append((property, value, important))
     }
 
     open func removeProperty(_ property: String) -> String {
-      for i in 0..<entries.count {
-        if stringEquals(entries[i].0, property) {
-          let value = entries[i].1
-          entries.remove(at: i)
-          return value
-        }
-      }
-      return ""
+      let priorValue = getPropertyValue(property)
+      entries.removeAll { stringEquals($0.0, property) }
+      return priorValue
     }
 
     public func forEach(_ body: (String, String, String) -> Void) {

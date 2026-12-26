@@ -34,7 +34,7 @@ extension HTML.HTMLFormElement {
   public func enctype(_ value: String) -> Self { addingAttribute("enctype", value) }
   public func autocomplete(_ value: String) -> Self { addingAttribute("autocomplete", value) }
   public func novalidate(_ value: Bool = true) -> Self {
-    value ? addingAttribute("novalidate", "novalidate") : self
+    addingBooleanAttribute("novalidate", value)
   }
   public func target(_ value: String) -> Self { addingAttribute("target", value) }
 }

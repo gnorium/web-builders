@@ -16,7 +16,7 @@ extension HTML {
 }
 
 extension HTML.HTMLDialogElement {
-  public func open(_ value: Bool = true) -> Self { value ? addingAttribute("open", "open") : self }
+  public func open(_ value: Bool = true) -> Self { addingBooleanAttribute("open", value) }
 }
 
 public func dialog(@HTMLBuilder content: () -> [DOM.Node] = { [] }) -> HTML.HTMLDialogElement {

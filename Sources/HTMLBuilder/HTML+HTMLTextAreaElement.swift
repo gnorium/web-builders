@@ -67,7 +67,7 @@ extension HTML {
 extension HTML.HTMLTextAreaElement {
   public func autocomplete(_ value: String) -> Self { addingAttribute("autocomplete", value) }
   public func autofocus(_ value: Bool = true) -> Self {
-    value ? addingAttribute("autofocus", "autofocus") : self
+    addingBooleanAttribute("autofocus", value)
   }
   public func cols(_ value: Int) -> Self { addingAttribute("cols", intToString(value)) }
   public func form(_ value: String) -> Self { addingAttribute("form", value) }
@@ -76,10 +76,10 @@ extension HTML.HTMLTextAreaElement {
   public func name(_ value: String) -> Self { addingAttribute("name", value) }
   public func placeholder(_ value: String) -> Self { addingAttribute("placeholder", value) }
   public func readonly(_ value: Bool = true) -> Self {
-    value ? addingAttribute("readonly", "readonly") : self
+    addingBooleanAttribute("readonly", value)
   }
   public func required(_ value: Bool = true) -> Self {
-    value ? addingAttribute("required", "required") : self
+    addingBooleanAttribute("required", value)
   }
   public func rows(_ value: Int) -> Self { addingAttribute("rows", intToString(value)) }
   public func wrap(_ value: String) -> Self { addingAttribute("wrap", value) }
