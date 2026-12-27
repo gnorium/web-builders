@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLSpanElement: HTMLElement, @unchecked Sendable {
+  public class HTMLSpanElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("span", inline: true) { content() }
     }

@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTableElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTableElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) { super.init("table") { content() } }
     public override init(id: Int32) { super.init(id: id) }
   }

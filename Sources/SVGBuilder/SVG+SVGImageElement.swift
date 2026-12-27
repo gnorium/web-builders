@@ -4,12 +4,8 @@ import EmbeddedSwiftUtilities
 import HTMLBuilder
 import WebTypes
 
-#if SERVER
-  import Foundation
-#endif
-
 extension SVG {
-  public class SVGImageElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGImageElement: SVGElement, SVGGraphicsElementBuildable {
     public init() { super.init("image") }
     public override init(id: Int32) { super.init(id: id) }
   }

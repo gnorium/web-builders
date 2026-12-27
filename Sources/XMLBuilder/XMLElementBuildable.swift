@@ -2,7 +2,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 /// Base protocol for all XML elements—provides common attribute methods.
-public protocol XMLElementBuildable: Sendable {
+public protocol XMLElementBuildable {
   var attributes: [(String, String)] { get }
   func addingAttribute(_ key: String, _ value: String) -> Self
 }

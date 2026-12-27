@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLProgressElement: HTMLElement, @unchecked Sendable {
+  public class HTMLProgressElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("progress", inline: true) { content() }
     }

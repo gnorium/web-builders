@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGClipPathElement: SVGElement, @unchecked Sendable {
+  public class SVGClipPathElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("clipPath", children: content())
     }

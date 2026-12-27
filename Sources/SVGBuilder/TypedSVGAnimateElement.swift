@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 /// A specialized SVG animation element that is type-safe for a specific attribute.
-public class TypedSVGAnimateElement<Value>: SVG.SVGElement, @unchecked Sendable {
+public class TypedSVGAnimateElement<Value>: SVG.SVGElement {
   public let attribute: SVGAttribute<Value>
 
   public init(attribute: SVGAttribute<Value>, attributes: [(String, String)]) {

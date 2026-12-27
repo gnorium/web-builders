@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLAudioElement: HTML.HTMLMediaElement, @unchecked Sendable {
+  public class HTMLAudioElement: HTML.HTMLMediaElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("audio") { content() }
     }

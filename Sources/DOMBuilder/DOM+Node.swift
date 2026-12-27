@@ -2,7 +2,19 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension DOM {
-  open class Node: DOMNodeConvertible, CustomStringConvertible, @unchecked Sendable {
+  public struct RenderedSnapshot: Sendable, Equatable {
+    public let html: String
+
+    public init(_ node: DOM.Node, indent: Int = 0) {
+      self.html = node.render(indent: indent)
+    }
+
+    public static func == (lhs: RenderedSnapshot, rhs: RenderedSnapshot) -> Bool {
+      stringEquals(lhs.html, rhs.html)
+    }
+  }
+
+  open class Node: DOMNodeConvertible, CustomStringConvertible {
     public var description: String {
       return render()
     }
@@ -111,23 +123,33 @@ extension DOM {
     #endif
   }
 
-  open class Comment: Node, @unchecked Sendable {
+  open class Comment: Node {
     public override var nodeType: HTML.NodeType { .commentNode }
+    #if CLIENT
+      public override func render(indent: Int = 0) -> String {
+        guard id >= 0 else { return "" }
+        let content = DOM.Element.readNodeTextContent(id: id)
+        var bytes: [UInt8] = [60, 33, 45, 45]
+        bytes.append(contentsOf: content.utf8)
+        bytes.append(contentsOf: [45, 45, 62])
+        return String(decoding: bytes, as: UTF8.self)
+      }
+    #endif
   }
 
-  open class DocumentNode: Node, @unchecked Sendable {
+  open class DocumentNode: Node {
     public override var nodeType: HTML.NodeType { .documentNode }
   }
 
-  open class DocumentType: Node, @unchecked Sendable {
+  open class DocumentType: Node {
     public override var nodeType: HTML.NodeType { .documentTypeNode }
   }
 
-  open class ProcessingInstruction: Node, @unchecked Sendable {
+  open class ProcessingInstruction: Node {
     public override var nodeType: HTML.NodeType { .processingInstructionNode }
   }
 
-  open class CDATASection: Node, @unchecked Sendable {
+  open class CDATASection: Node {
     public override var nodeType: HTML.NodeType { .cdataSectionNode }
   }
 }
@@ -153,4 +175,9 @@ extension DOM {
 
   @_extern(wasm, module: "env", name: "element_remove")
   func node_remove(_ elementID: Int32)
+
+  // Embedded Swift WASI (`wasm32-unknown-wasip1`) executes strictly single-threaded
+  // on the browser main thread. Multi-threaded server/host builds (`#if !CLIENT`)
+  // keep `DOM.Node` non-`Sendable` so request handlers cannot share mutable trees (`F99`).
+  extension DOM.Node: @unchecked Sendable {}
 #endif

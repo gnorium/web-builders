@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLParagraphElement: HTMLElement, @unchecked Sendable {
+  public class HTMLParagraphElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("p") { content() }
     }

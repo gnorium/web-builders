@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLVideoElement: HTML.HTMLMediaElement, @unchecked Sendable {
+  public class HTMLVideoElement: HTML.HTMLMediaElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("video") { content() }
     }

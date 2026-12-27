@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {  
-  public class HTMLMetaElement: HTMLElement, @unchecked Sendable {
+  public class HTMLMetaElement: HTMLElement {
     public init() {
       super.init("meta", selfClosing: true)
     }

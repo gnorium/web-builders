@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLAnchorElement: HTMLElement, @unchecked Sendable {
+  public class HTMLAnchorElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("a", inline: true) { content() }
     }

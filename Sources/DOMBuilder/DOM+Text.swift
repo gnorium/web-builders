@@ -2,7 +2,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension DOM {
-  open class Text: Node, @unchecked Sendable {
+  open class Text: Node {
     public let content: String
     public let isRaw: Bool
 
@@ -19,6 +19,11 @@ extension DOM {
     }
 
     public override func render(indent: Int = 0) -> String {
+      #if CLIENT
+        if id >= 0 {
+          return escapeHTMLTextContent(DOM.Element.readNodeTextContent(id: id))
+        }
+      #endif
       return isRaw ? content : escapeHTMLTextContent(content)
     }
 

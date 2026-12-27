@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFETurbulenceElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFETurbulenceElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init() { super.init("feTurbulence") }
     public override init(id: Int32) { super.init(id: id) }
   }

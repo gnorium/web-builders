@@ -3,87 +3,838 @@ import WebTypes
 
 /// https://drafts.csswg.org/cssom/#the-cssstyledeclaration-interface
 extension CSSOM {
-  open class CSSStyleDeclaration: @unchecked Sendable {
-    private var entries: [(String, String, Bool)] = []  // property, value, important
+  /// One entry in a declaration block's source-ordered stream, keeping
+  /// interleaved declarations and nested rules in CSS Cascade order.
+  public enum StyleItem {
+    case declaration(property: String, value: String, isImportant: Bool)
+    case nestedRule(CSSOM.CSSRule)
+  }
 
-    /// Nested rules captured when a declaration-context `@CSSBuilder` block (e.g.
-    /// inside `pseudoClass`/`nextSibling`/`selector`) contains nested rules. These
-    /// are flattened against the owning rule's selector by `CSSStyleRule.cssText`.
-    public var nestedRules: [CSSOM.CSSRule] = []
+  public struct OrderedDeclaration {
+    public let orderID: Int
+    public let property: String
+    public let value: String
+    public let isImportant: Bool
+  }
+
+  open class CSSStyleDeclaration {
+    private struct EffectiveValue {
+      let value: String
+      let important: Bool
+      let fromDirectEntry: Bool
+    }
+
+    private var entries: [OrderedDeclaration] = []
+    private var nextOrderID: Int = 0
+    /// Complete source-ordered stream of declarations and nested rules.
+    /// `CSSStyleRule.init` copies from this stream without mutating it.
+    public private(set) var items: [CSSOM.StyleItem] = []
+
+    private var effectiveDirty: Bool = false
+    private var effectiveMap: [[UInt8]: EffectiveValue] = [:]
+
+    /// Nested rules captured when a declaration-context `@CSSBuilder` block
+    /// contains nested rules. Setting this replaces only the `.nestedRule`
+    /// items inside `items` and leaves declarations untouched.
+    public var nestedRules: [CSSOM.CSSRule] {
+      get {
+        var result: [CSSOM.CSSRule] = []
+        for item in items {
+          if case .nestedRule(let rule) = item {
+            result.append(rule)
+          }
+        }
+        return result
+      }
+      set {
+        items.removeAll { item in
+          if case .nestedRule = item { return true }
+          return false
+        }
+        for rule in newValue {
+          items.append(.nestedRule(rule))
+        }
+      }
+    }
 
     public init() {}
 
     public var length: Int { entries.count }
 
+    /// Declarations in source order with their monotonic `orderID`s.
+    public var orderedEntries: [OrderedDeclaration] { entries }
+
     public var cssText: String {
-      var parts: [String] = []
-      for (property, value, important) in entries {
-        let suffix = important ? " !important" : ""
-        parts.append("\(property): \(value)\(suffix);")
+      if entries.isEmpty { return "" }
+      var buffer: [UInt8] = []
+      buffer.reserveCapacity(entries.count * 24)
+      for i in 0..<entries.count {
+        if i > 0 { buffer.append(0x20) }  // ' '
+        let entry = entries[i]
+        buffer.append(contentsOf: entry.property.utf8)
+        buffer.append(0x3A)  // ':'
+        buffer.append(0x20)  // ' '
+        buffer.append(contentsOf: entry.value.utf8)
+        if entry.isImportant {
+          buffer.append(contentsOf: " !important".utf8)
+        }
+        buffer.append(0x3B)  // ';'
       }
-      return stringJoin(parts, separator: " ")
+      return String(decoding: buffer, as: UTF8.self)
     }
 
-    private func winningEntryIndex(for property: String) -> Int? {
-      var lastImportant: Int? = nil
-      var lastNormal: Int? = nil
-      for i in 0..<entries.count {
-        if stringEquals(entries[i].0, property) {
-          if entries[i].2 {
-            lastImportant = i
-          } else {
-            lastNormal = i
-          }
+    /// Returns a full independent copy including declarations and deep-copied nested rules.
+    public func deepCopy() -> CSSOM.CSSStyleDeclaration {
+      let copy = CSSOM.CSSStyleDeclaration()
+      copy.items.reserveCapacity(items.count)
+      copy.entries.reserveCapacity(entries.count)
+      for item in items {
+        switch item {
+        case .declaration(let property, let value, let isImportant):
+          let id = copy.nextOrderID
+          copy.nextOrderID += 1
+          copy.entries.append(
+            OrderedDeclaration(orderID: id, property: property, value: value, isImportant: isImportant)
+          )
+          copy.items.append(.declaration(property: property, value: value, isImportant: isImportant))
+        case .nestedRule(let rule):
+          copy.items.append(.nestedRule(rule.deepCopy()))
         }
       }
-      return lastImportant ?? lastNormal
+      copy.effectiveDirty = !copy.entries.isEmpty
+      return copy
+    }
+
+    /// Returns an independent declaration-only copy (no nested rules).
+    public func declarationsOnlyCopy() -> CSSOM.CSSStyleDeclaration {
+      let copy = CSSOM.CSSStyleDeclaration()
+      copy.entries.reserveCapacity(entries.count)
+      copy.items.reserveCapacity(entries.count)
+      for entry in entries {
+        let id = copy.nextOrderID
+        copy.nextOrderID += 1
+        copy.entries.append(
+          OrderedDeclaration(
+            orderID: id,
+            property: entry.property,
+            value: entry.value,
+            isImportant: entry.isImportant
+          )
+        )
+        copy.items.append(
+          .declaration(property: entry.property, value: entry.value, isImportant: entry.isImportant)
+        )
+      }
+      copy.effectiveDirty = !copy.entries.isEmpty
+      return copy
+    }
+
+    /// Appends a nested rule at the current position in the source-ordered stream.
+    public func appendNestedRule(_ rule: CSSOM.CSSRule) {
+      items.append(.nestedRule(rule))
+    }
+
+    private func rebuildEffectiveIndexIfNeeded() {
+      guard effectiveDirty else { return }
+      effectiveMap.removeAll(keepingCapacity: true)
+      for entry in entries {
+        let key = Array(entry.property.utf8)
+        if let expanded = Self.expandShorthand(entry.property, entry.value) {
+          for (longhand, lhValue) in expanded {
+            let lhKey = Array(longhand.utf8)
+            recordEffective(key: lhKey, value: lhValue, important: entry.isImportant, fromDirectEntry: false)
+          }
+          // Record the shorthand itself only when not already overridden with higher priority.
+          recordEffective(key: key, value: entry.value, important: entry.isImportant, fromDirectEntry: true)
+        } else {
+          recordEffective(key: key, value: entry.value, important: entry.isImportant, fromDirectEntry: true)
+        }
+      }
+      effectiveDirty = false
+    }
+
+    private func recordEffective(key: [UInt8], value: String, important: Bool, fromDirectEntry: Bool) {
+      if let existing = effectiveMap[key] {
+        if existing.important && !important {
+          return
+        }
+      }
+      effectiveMap[key] = EffectiveValue(value: value, important: important, fromDirectEntry: fromDirectEntry)
+    }
+
+    private func resolveEffective(for property: String) -> (value: String, important: Bool)? {
+      let name = Self.normalizePropertyName(property)
+      rebuildEffectiveIndexIfNeeded()
+
+      if let longhands = Self.shorthandLonghands(name) {
+        return resolveShorthandEffective(name: name, longhands: longhands)
+      }
+
+      let key = Array(name.utf8)
+      guard let effective = effectiveMap[key] else { return nil }
+      return (effective.value, effective.important)
+    }
+
+    private func resolveShorthandEffective(
+      name: String,
+      longhands: [String]
+    ) -> (value: String, important: Bool)? {
+      var values: [String] = []
+      values.reserveCapacity(longhands.count)
+      var expectedImportant: Bool? = nil
+      var allPresent = true
+
+      for lh in longhands {
+        guard let eff = effectiveMap[Array(lh.utf8)], !stringIsEmpty(eff.value) else {
+          allPresent = false
+          break
+        }
+        if let exp = expectedImportant {
+          if exp != eff.important {
+            return nil
+          }
+        } else {
+          expectedImportant = eff.important
+        }
+        values.append(eff.value)
+      }
+
+      if !allPresent {
+        // Return direct entry only if no longhand had conflicting importance or value override.
+        if let direct = effectiveMap[Array(name.utf8)] {
+          for lh in longhands {
+            if let eff = effectiveMap[Array(lh.utf8)], eff.important != direct.important {
+              return nil
+            }
+          }
+          return (direct.value, direct.important)
+        }
+        return nil
+      }
+
+      let important = expectedImportant ?? false
+      if let direct = effectiveMap[Array(name.utf8)], direct.important == important,
+        let expanded = Self.expandShorthand(name, direct.value),
+        expanded.count == values.count
+      {
+        var matchesAll = true
+        for i in 0..<expanded.count {
+          if !stringEquals(expanded[i].1, values[i]) {
+            matchesAll = false
+            break
+          }
+        }
+        if matchesAll {
+          return (direct.value, important)
+        }
+      }
+
+      if let serialized = Self.serializeShorthand(name, longhandValues: values) {
+        return (serialized, important)
+      }
+      if let direct = effectiveMap[Array(name.utf8)], direct.important == important {
+        return (direct.value, important)
+      }
+      return nil
     }
 
     open func getPropertyValue(_ property: String) -> String {
-      guard let index = winningEntryIndex(for: property) else { return "" }
-      return entries[index].1
+      guard let effective = resolveEffective(for: property) else { return "" }
+      return effective.value
     }
 
     public func getPropertyPriority(_ property: String) -> String {
-      guard let index = winningEntryIndex(for: property) else { return "" }
-      return entries[index].2 ? "important" : ""
+      guard let effective = resolveEffective(for: property) else { return "" }
+      return effective.important ? "important" : ""
     }
 
     /// Appends a declaration in exact source order without overwriting or
-    /// reordering earlier declarations. Used by `@CSSBuilder` so interleaved
-    /// shorthand/longhand properties and `!important` precedence follow CSS
-    /// Cascade Level 5 verbatim.
+    /// reordering earlier declarations. Normalizes non-custom property names
+    /// and priorities using ASCII case folding, skips empty values, and
+    /// rejects invalid non-empty priorities without mutating state.
     open func appendProperty(_ property: String, _ value: String, _ priority: String = "") {
-      let important = stringEquals(priority, "important")
-      entries.append((property, value, important))
+      let name = Self.normalizePropertyName(property)
+      guard !stringIsEmpty(name), !stringIsEmpty(value) else { return }
+      guard let important = Self.parsePriority(priority) else { return }
+      let id = nextOrderID
+      nextOrderID += 1
+      entries.append(OrderedDeclaration(orderID: id, property: name, value: value, isImportant: important))
+      items.append(.declaration(property: name, value: value, isImportant: important))
+      effectiveDirty = true
     }
 
+    /// Sets `property` at the end of the declaration stream. Normalizes
+    /// non-custom property names and priorities using ASCII case folding,
+    /// removes existing declarations when `value` is empty, and rejects
+    /// invalid non-empty priorities without mutating state.
     open func setProperty(_ property: String, _ value: String, _ priority: String = "") {
-      let important = stringEquals(priority, "important")
-      entries.removeAll { stringEquals($0.0, property) }
-      entries.append((property, value, important))
+      let name = Self.normalizePropertyName(property)
+      guard !stringIsEmpty(name) else { return }
+      if stringIsEmpty(value) {
+        _ = removeProperty(name)
+        return
+      }
+      guard let important = Self.parsePriority(priority) else { return }
+      removeDeclarationEntries(named: name)
+      let id = nextOrderID
+      nextOrderID += 1
+      entries.append(OrderedDeclaration(orderID: id, property: name, value: value, isImportant: important))
+      items.append(.declaration(property: name, value: value, isImportant: important))
+      effectiveDirty = true
     }
 
     open func removeProperty(_ property: String) -> String {
-      let priorValue = getPropertyValue(property)
-      entries.removeAll { stringEquals($0.0, property) }
+      let name = Self.normalizePropertyName(property)
+      let priorValue = getPropertyValue(name)
+      removeDeclarationEntries(named: name)
+      effectiveDirty = true
       return priorValue
     }
 
+    private func removeDeclarationEntries(named name: String) {
+      let target = Array(name.utf8)
+      entries.removeAll { Array($0.property.utf8) == target }
+      items.removeAll { item in
+        if case .declaration(let prop, _, _) = item {
+          return Array(prop.utf8) == target
+        }
+        return false
+      }
+    }
+
     public func forEach(_ body: (String, String, String) -> Void) {
-      for (prop, val, important) in entries {
-        body(prop, val, important ? "important" : "")
+      for entry in entries {
+        body(entry.property, entry.value, entry.isImportant ? "important" : "")
       }
     }
 
     func renderLines(indent: Int) -> String {
-      var result = ""
-      let ind = stringRepeating("  ", count: indent)
-      for (property, value, important) in entries {
-        let suffix = important ? " !important" : ""
-        result = "\(result)\(ind)\(property): \(value)\(suffix);\n"
+      Self.renderDeclarationEntries(entries, indent: indent)
+    }
+
+    static func renderDeclarationEntries(_ entries: [OrderedDeclaration], indent: Int) -> String {
+      if entries.isEmpty { return "" }
+      let spaceCount = indent > 0 ? indent * 2 : 0
+      var buffer: [UInt8] = []
+      buffer.reserveCapacity(entries.count * (spaceCount + 24))
+      for entry in entries {
+        if spaceCount > 0 {
+          for _ in 0..<spaceCount { buffer.append(0x20) }
+        }
+        buffer.append(contentsOf: entry.property.utf8)
+        buffer.append(0x3A)  // ':'
+        buffer.append(0x20)  // ' '
+        buffer.append(contentsOf: entry.value.utf8)
+        if entry.isImportant {
+          buffer.append(contentsOf: " !important".utf8)
+        }
+        buffer.append(0x3B)  // ';'
+        buffer.append(0x0A)  // '\n'
       }
-      return result
+      return String(decoding: buffer, as: UTF8.self)
+    }
+
+    // MARK: - Property & Priority Normalization
+
+    private static func normalizePropertyName(_ property: String) -> String {
+      if stringStartsWith(property, "--") {
+        return property
+      }
+      return CSSOM.asciiLowercased(property)
+    }
+
+    private static func parsePriority(_ priority: String) -> Bool? {
+      if stringIsEmpty(priority) { return false }
+      let lower = CSSOM.asciiLowercased(priority)
+      if stringEquals(lower, "important") { return true }
+      return nil
+    }
+
+    // MARK: - Shorthand Expansion
+
+    private static func shorthandLonghands(_ name: String) -> [String]? {
+      if stringEquals(name, "margin") {
+        return ["margin-top", "margin-right", "margin-bottom", "margin-left"]
+      }
+      if stringEquals(name, "padding") {
+        return ["padding-top", "padding-right", "padding-bottom", "padding-left"]
+      }
+      if stringEquals(name, "border-width") {
+        return ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"]
+      }
+      if stringEquals(name, "border-style") {
+        return ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"]
+      }
+      if stringEquals(name, "border-color") {
+        return ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"]
+      }
+      if stringEquals(name, "inset") {
+        return ["top", "right", "bottom", "left"]
+      }
+      if stringEquals(name, "margin-block") {
+        return ["margin-block-start", "margin-block-end"]
+      }
+      if stringEquals(name, "margin-inline") {
+        return ["margin-inline-start", "margin-inline-end"]
+      }
+      if stringEquals(name, "padding-block") {
+        return ["padding-block-start", "padding-block-end"]
+      }
+      if stringEquals(name, "padding-inline") {
+        return ["padding-inline-start", "padding-inline-end"]
+      }
+      if stringEquals(name, "gap") {
+        return ["row-gap", "column-gap"]
+      }
+      if stringEquals(name, "overflow") {
+        return ["overflow-x", "overflow-y"]
+      }
+      if stringEquals(name, "border-radius") {
+        return [
+          "border-top-left-radius", "border-top-right-radius",
+          "border-bottom-right-radius", "border-bottom-left-radius",
+        ]
+      }
+      if stringEquals(name, "border") {
+        return [
+          "border-top-width", "border-top-style", "border-top-color",
+          "border-right-width", "border-right-style", "border-right-color",
+          "border-bottom-width", "border-bottom-style", "border-bottom-color",
+          "border-left-width", "border-left-style", "border-left-color",
+        ]
+      }
+      if stringEquals(name, "border-top") {
+        return ["border-top-width", "border-top-style", "border-top-color"]
+      }
+      if stringEquals(name, "border-right") {
+        return ["border-right-width", "border-right-style", "border-right-color"]
+      }
+      if stringEquals(name, "border-bottom") {
+        return ["border-bottom-width", "border-bottom-style", "border-bottom-color"]
+      }
+      if stringEquals(name, "border-left") {
+        return ["border-left-width", "border-left-style", "border-left-color"]
+      }
+      if stringEquals(name, "outline") {
+        return ["outline-width", "outline-style", "outline-color"]
+      }
+      if stringEquals(name, "flex") {
+        return ["flex-grow", "flex-shrink", "flex-basis"]
+      }
+      return nil
+    }
+
+    private static func isCSSWideKeyword(_ token: String) -> Bool {
+      let lower = CSSOM.asciiLowercased(token)
+      return stringEquals(lower, "initial")
+        || stringEquals(lower, "inherit")
+        || stringEquals(lower, "unset")
+        || stringEquals(lower, "revert")
+        || stringEquals(lower, "revert-layer")
+    }
+
+    private static func containsVarReference(_ value: String) -> Bool {
+      let bytes = Array(value.utf8)
+      var quote: UInt8 = 0
+      var inComment = false
+      var i = 0
+      while i < bytes.count {
+        let b = bytes[i]
+        if inComment {
+          if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+            inComment = false
+            i += 2
+            continue
+          }
+          i += 1
+          continue
+        }
+        if quote != 0 {
+          if b == 0x5C { i += 2; continue }
+          if b == quote { quote = 0 }
+          i += 1
+          continue
+        }
+        if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+          inComment = true
+          i += 2
+          continue
+        }
+        if b == 0x5C { i += 2; continue }
+        if b == 0x22 || b == 0x27 { quote = b; i += 1; continue }
+        if i + 3 < bytes.count
+          && (bytes[i] == 0x76 || bytes[i] == 0x56)  // v/V
+          && (bytes[i + 1] == 0x61 || bytes[i + 1] == 0x41)  // a/A
+          && (bytes[i + 2] == 0x72 || bytes[i + 2] == 0x52)  // r/R
+          && bytes[i + 3] == 0x28  // '('
+        {
+          if i == 0 || !isIdentLikeByte(bytes[i - 1]) {
+            return true
+          }
+        }
+        i += 1
+      }
+      return false
+    }
+
+    private static func isIdentLikeByte(_ b: UInt8) -> Bool {
+      (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x5F || b >= 0x80
+    }
+
+    private static func expandFourSide(_ tokens: [String]) -> [String]? {
+      switch tokens.count {
+      case 1: return [tokens[0], tokens[0], tokens[0], tokens[0]]
+      case 2: return [tokens[0], tokens[1], tokens[0], tokens[1]]
+      case 3: return [tokens[0], tokens[1], tokens[2], tokens[1]]
+      case 4: return [tokens[0], tokens[1], tokens[2], tokens[3]]
+      default: return nil
+      }
+    }
+
+    private static func expandTwoSide(_ tokens: [String]) -> [String]? {
+      switch tokens.count {
+      case 1: return [tokens[0], tokens[0]]
+      case 2: return [tokens[0], tokens[1]]
+      default: return nil
+      }
+    }
+
+    private static func isLineStyleKeyword(_ token: String) -> Bool {
+      let lower = CSSOM.asciiLowercased(token)
+      return stringEquals(lower, "none")
+        || stringEquals(lower, "hidden")
+        || stringEquals(lower, "dotted")
+        || stringEquals(lower, "dashed")
+        || stringEquals(lower, "solid")
+        || stringEquals(lower, "double")
+        || stringEquals(lower, "groove")
+        || stringEquals(lower, "ridge")
+        || stringEquals(lower, "inset")
+        || stringEquals(lower, "outset")
+    }
+
+    private static func isLineWidthToken(_ token: String) -> Bool {
+      let lower = CSSOM.asciiLowercased(token)
+      if stringEquals(lower, "thin") || stringEquals(lower, "medium") || stringEquals(lower, "thick") {
+        return true
+      }
+      if stringStartsWith(lower, "calc(") || stringStartsWith(lower, "min(")
+        || stringStartsWith(lower, "max(") || stringStartsWith(lower, "clamp(")
+      {
+        return true
+      }
+      if let first = token.utf8.first {
+        return (first >= 0x30 && first <= 0x39) || first == 0x2E || first == 0x2B || first == 0x2D
+      }
+      return false
+    }
+
+    private static func isUnsignedNumberToken(_ token: String) -> Bool {
+      let bytes = Array(token.utf8)
+      guard !bytes.isEmpty else { return false }
+      var sawDigit = false
+      var sawDot = false
+      for b in bytes {
+        if b >= 0x30 && b <= 0x39 {
+          sawDigit = true
+        } else if b == 0x2E && !sawDot {
+          sawDot = true
+        } else {
+          return false
+        }
+      }
+      return sawDigit
+    }
+
+    private static func parseLineShorthand(_ tokens: [String]) -> (width: String, style: String, color: String)? {
+      guard !tokens.isEmpty && tokens.count <= 3 else { return nil }
+      var width = "medium"
+      var style = "none"
+      var color = "currentcolor"
+      var sawWidth = false
+      var sawStyle = false
+      var sawColor = false
+      for token in tokens {
+        if !sawStyle && isLineStyleKeyword(token) {
+          style = token
+          sawStyle = true
+        } else if !sawWidth && isLineWidthToken(token) {
+          width = token
+          sawWidth = true
+        } else if !sawColor {
+          color = token
+          sawColor = true
+        } else {
+          return nil
+        }
+      }
+      return (width, style, color)
+    }
+
+    private static func expandShorthand(_ property: String, _ value: String) -> [(String, String)]? {
+      guard let longhands = shorthandLonghands(property) else { return nil }
+      let trimmed = CSSOM.trimASCIIWhitespace(value)
+      guard !stringIsEmpty(trimmed) else { return nil }
+
+      if isCSSWideKeyword(trimmed) {
+        let kw = CSSOM.asciiLowercased(trimmed)
+        return longhands.map { ($0, kw) }
+      }
+      if containsVarReference(trimmed) {
+        // Pending-substitution value: prevent stale prior longhands from surfacing.
+        return longhands.map { ($0, "") }
+      }
+
+      let tokens = splitCSSValueTokens(trimmed)
+      if stringEquals(property, "margin") || stringEquals(property, "padding")
+        || stringEquals(property, "border-width") || stringEquals(property, "border-style")
+        || stringEquals(property, "border-color") || stringEquals(property, "inset")
+      {
+        guard let expanded = expandFourSide(tokens) else { return nil }
+        return Array(zip(longhands, expanded))
+      }
+
+      if stringEquals(property, "margin-block") || stringEquals(property, "margin-inline")
+        || stringEquals(property, "padding-block") || stringEquals(property, "padding-inline")
+        || stringEquals(property, "gap") || stringEquals(property, "overflow")
+      {
+        guard let expanded = expandTwoSide(tokens) else { return nil }
+        return Array(zip(longhands, expanded))
+      }
+
+      if stringEquals(property, "border-radius") {
+        var slashIndex: Int? = nil
+        for i in 0..<tokens.count {
+          if stringEquals(tokens[i], "/") {
+            if slashIndex != nil { return nil }
+            slashIndex = i
+          }
+        }
+        if let slash = slashIndex {
+          let horizTokens = Array(tokens[0..<slash])
+          let vertTokens = Array(tokens[(slash + 1)..<tokens.count])
+          guard let h = expandFourSide(horizTokens), let v = expandFourSide(vertTokens) else {
+            return nil
+          }
+          var out: [(String, String)] = []
+          out.reserveCapacity(4)
+          for i in 0..<4 {
+            let corner = stringEquals(h[i], v[i]) ? h[i] : "\(h[i]) \(v[i])"
+            out.append((longhands[i], corner))
+          }
+          return out
+        } else {
+          guard let expanded = expandFourSide(tokens) else { return nil }
+          return Array(zip(longhands, expanded))
+        }
+      }
+
+      if stringEquals(property, "border") {
+        guard let parsed = parseLineShorthand(tokens) else { return nil }
+        return [
+          ("border-top-width", parsed.width),
+          ("border-top-style", parsed.style),
+          ("border-top-color", parsed.color),
+          ("border-right-width", parsed.width),
+          ("border-right-style", parsed.style),
+          ("border-right-color", parsed.color),
+          ("border-bottom-width", parsed.width),
+          ("border-bottom-style", parsed.style),
+          ("border-bottom-color", parsed.color),
+          ("border-left-width", parsed.width),
+          ("border-left-style", parsed.style),
+          ("border-left-color", parsed.color),
+        ]
+      }
+
+      if stringEquals(property, "border-top") || stringEquals(property, "border-right")
+        || stringEquals(property, "border-bottom") || stringEquals(property, "border-left")
+        || stringEquals(property, "outline")
+      {
+        guard let parsed = parseLineShorthand(tokens) else { return nil }
+        return [(longhands[0], parsed.width), (longhands[1], parsed.style), (longhands[2], parsed.color)]
+      }
+
+      if stringEquals(property, "flex") {
+        if tokens.count == 1 {
+          let lower = CSSOM.asciiLowercased(tokens[0])
+          if stringEquals(lower, "none") {
+            return [("flex-grow", "0"), ("flex-shrink", "0"), ("flex-basis", "auto")]
+          }
+          if stringEquals(lower, "auto") {
+            return [("flex-grow", "1"), ("flex-shrink", "1"), ("flex-basis", "auto")]
+          }
+          if isUnsignedNumberToken(tokens[0]) {
+            return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", "0%")]
+          }
+          return [("flex-grow", "1"), ("flex-shrink", "1"), ("flex-basis", tokens[0])]
+        }
+        if tokens.count == 2 {
+          guard isUnsignedNumberToken(tokens[0]) else { return nil }
+          if isUnsignedNumberToken(tokens[1]) {
+            return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", "0%")]
+          }
+          return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", tokens[1])]
+        }
+        if tokens.count == 3 {
+          guard isUnsignedNumberToken(tokens[0]), isUnsignedNumberToken(tokens[1]) else { return nil }
+          return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", tokens[2])]
+        }
+        return nil
+      }
+
+      return nil
+    }
+
+    private static func serializeShorthand(_ name: String, longhandValues v: [String]) -> String? {
+      if (stringEquals(name, "margin") || stringEquals(name, "padding")
+        || stringEquals(name, "border-width") || stringEquals(name, "border-style")
+        || stringEquals(name, "border-color") || stringEquals(name, "inset"))
+        && v.count == 4
+      {
+        let top = v[0]
+        let right = v[1]
+        let bottom = v[2]
+        let left = v[3]
+        if stringEquals(top, right) && stringEquals(right, bottom) && stringEquals(bottom, left) {
+          return top
+        }
+        if stringEquals(top, bottom) && stringEquals(right, left) {
+          return "\(top) \(right)"
+        }
+        if stringEquals(right, left) {
+          return "\(top) \(right) \(bottom)"
+        }
+        return "\(top) \(right) \(bottom) \(left)"
+      }
+
+      if (stringEquals(name, "margin-block") || stringEquals(name, "margin-inline")
+        || stringEquals(name, "padding-block") || stringEquals(name, "padding-inline")
+        || stringEquals(name, "gap") || stringEquals(name, "overflow"))
+        && v.count == 2
+      {
+        return stringEquals(v[0], v[1]) ? v[0] : "\(v[0]) \(v[1])"
+      }
+
+      if stringEquals(name, "flex") && v.count == 3 {
+        return "\(v[0]) \(v[1]) \(v[2])"
+      }
+
+      if (stringEquals(name, "border-top") || stringEquals(name, "border-right")
+        || stringEquals(name, "border-bottom") || stringEquals(name, "border-left")
+        || stringEquals(name, "outline"))
+        && v.count == 3
+      {
+        return "\(v[0]) \(v[1]) \(v[2])"
+      }
+
+      if stringEquals(name, "border") && v.count == 12 {
+        for side in 1..<4 {
+          let base = side * 3
+          if !stringEquals(v[0], v[base]) || !stringEquals(v[1], v[base + 1])
+            || !stringEquals(v[2], v[base + 2])
+          {
+            return nil
+          }
+        }
+        return "\(v[0]) \(v[1]) \(v[2])"
+      }
+
+      return nil
+    }
+
+    /// Splits a CSS property value into top-level whitespace-delimited tokens,
+    /// preserving comments, quoted strings, backslash escapes, and balanced
+    /// `(...)`/`[...]` groups. Separates top-level `/` into its own token.
+    private static func splitCSSValueTokens(_ raw: String) -> [String] {
+      let bytes = Array(raw.utf8)
+      var tokens: [String] = []
+      var current: [UInt8] = []
+      var depth = 0
+      var quote: UInt8 = 0
+      var inComment = false
+      var i = 0
+
+      func flush() {
+        if !current.isEmpty {
+          tokens.append(String(decoding: current, as: UTF8.self))
+          current.removeAll(keepingCapacity: true)
+        }
+      }
+
+      while i < bytes.count {
+        let b = bytes[i]
+        if inComment {
+          if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+            inComment = false
+            i += 2
+            continue
+          }
+          i += 1
+          continue
+        }
+        if quote != 0 {
+          current.append(b)
+          if b == 0x5C && i + 1 < bytes.count {
+            current.append(bytes[i + 1])
+            i += 2
+            continue
+          }
+          if b == quote { quote = 0 }
+          i += 1
+          continue
+        }
+        if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+          inComment = true
+          if depth == 0 { flush() }
+          i += 2
+          continue
+        }
+        if b == 0x5C {
+          current.append(b)
+          if i + 1 < bytes.count {
+            current.append(bytes[i + 1])
+            i += 2
+          } else {
+            i += 1
+          }
+          continue
+        }
+        if b == 0x22 || b == 0x27 {
+          quote = b
+          current.append(b)
+          i += 1
+          continue
+        }
+        if b == 0x28 || b == 0x5B {
+          depth += 1
+          current.append(b)
+          i += 1
+          continue
+        }
+        if (b == 0x29 || b == 0x5D) && depth > 0 {
+          depth -= 1
+          current.append(b)
+          i += 1
+          continue
+        }
+        if depth == 0 && CSSOM.isASCIIWhitespace(b) {
+          flush()
+          i += 1
+          continue
+        }
+        if depth == 0 && b == 0x2F {
+          flush()
+          tokens.append("/")
+          i += 1
+          continue
+        }
+        current.append(b)
+        i += 1
+      }
+      flush()
+      return tokens
     }
   }
 }

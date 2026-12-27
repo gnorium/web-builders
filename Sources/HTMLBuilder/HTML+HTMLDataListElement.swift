@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLDataListElement: HTMLElement, @unchecked Sendable {
+  public class HTMLDataListElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) { super.init("datalist") { content() } }
     public override init(id: Int32) { super.init(id: id) }
   }

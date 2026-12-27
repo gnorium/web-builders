@@ -5,7 +5,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLStyleElement: HTMLElement, @unchecked Sendable {
+  public class HTMLStyleElement: HTMLElement {
     public init(_ text: String? = nil) {
       super.init("style") {
         if let text = text { return [DOM.Text(styleSafeCSS(text), isRaw: true)] }

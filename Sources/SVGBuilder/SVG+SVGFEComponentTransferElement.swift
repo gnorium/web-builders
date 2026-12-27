@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEComponentTransferElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFEComponentTransferElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("feComponentTransfer", children: content())
     }

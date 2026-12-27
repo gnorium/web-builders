@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEOffsetElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFEOffsetElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init() { super.init("feOffset") }
     public override init(id: Int32) { super.init(id: id) }
   }

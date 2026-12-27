@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGMetadataElement: SVGElement, @unchecked Sendable {
+  public class SVGMetadataElement: SVGElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("metadata", children: content())
     }

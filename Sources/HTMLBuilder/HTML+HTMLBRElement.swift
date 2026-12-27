@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLBRElement: HTMLElement, @unchecked Sendable {
+  public class HTMLBRElement: HTMLElement {
     public init() { super.init("br", selfClosing: true) }
     public override init(id: Int32) { super.init(id: id) }
   }

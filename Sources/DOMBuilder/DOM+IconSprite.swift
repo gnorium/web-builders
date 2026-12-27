@@ -2,6 +2,8 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 #if SERVER
+  import Foundation
+
   extension DOM {
     /// A page's icons drawn once (user, 2026-11-15): a static icon's shapes
     /// (an `<svg>` of a `…-icon-view` class whose children are plain
@@ -25,24 +27,43 @@ import WebTypes
     public final class IconSprite: @unchecked Sendable {
       @TaskLocal public static var current: IconSprite?
 
+      private enum RegisteredEntry {
+        case def(markup: String)
+        case symbol(viewBox: String, shapes: String)
+      }
+
+      private let lock = NSLock()
       private var defs: [(id: String, markup: String)] = []
       private var defsWritten = 0
       private var symbols: [(id: String, viewBox: String, shapes: String)] = []
-      private var ids: Set<String> = []
+      private var registeredByUTF8ID: [[UInt8]: RegisteredEntry] = [:]
       private var written = 0
       private var pendingEstimatedBytes = 0
+      private var _hashComputationCount = 0
+
+      private func synchronized<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+      }
 
       /// Number of dynamic FNV-1a symbol hashes computed during this render.
       /// Icons registered via `DOM.Element.spriteSymbol(id:viewBox:shapes:)`
       /// bypass dynamic hashing and leave this counter untouched.
-      public private(set) var hashComputationCount = 0
+      public var hashComputationCount: Int {
+        synchronized { _hashComputationCount }
+      }
 
       /// Whether any collected definitions or symbols have not been written yet.
-      var hasPending: Bool { defsWritten < defs.count || written < symbols.count }
+      var hasPending: Bool {
+        synchronized { defsWritten < defs.count || written < symbols.count }
+      }
 
       /// Conservative UTF-8 byte estimate for the pending `<svg class="icon-sprite">` block.
       var estimatedPendingBytes: Int {
-        hasPending ? pendingEstimatedBytes + 144 : 0
+        synchronized {
+          (defsWritten < defs.count || written < symbols.count) ? pendingEstimatedBytes + 144 : 0
+        }
       }
 
       /// `node` rendered by `write`, its sprite written before any `<use>`
@@ -88,19 +109,47 @@ import WebTypes
       /// Registers a reusable SVG definition (such as a `<clipPath>`) emitted
       /// directly inside `<svg class="icon-sprite">` before any `<symbol>`
       /// referencing it, so `url(#...)` resolves across `<use>` shadow trees.
-      public func registerDef(id: String, markup: String) {
-        if ids.insert(id).inserted {
+      /// Keyed by exact UTF-8 bytes so canonically equivalent IDs never collide;
+      /// returns `false` without mutating state if `id` is already bound to a
+      /// conflicting definition.
+      @discardableResult
+      public func registerDef(id: String, markup: String) -> Bool {
+        let key = Array(id.utf8)
+        return synchronized {
+          if let existing = registeredByUTF8ID[key] {
+            if case .def(let existingMarkup) = existing, stringEquals(existingMarkup, markup) {
+              return true
+            }
+            return false
+          }
+          registeredByUTF8ID[key] = .def(markup: markup)
           defs.append((id, markup))
           pendingEstimatedBytes += markup.utf8.count
+          return true
         }
       }
 
       /// Registers a reusable `<symbol>` under an explicit `id`, emitted once
-      /// per render.
-      public func register(id: String, viewBox: String, shapes: String) {
-        if ids.insert(id).inserted {
+      /// per render. Keyed by exact UTF-8 bytes so canonically equivalent IDs
+      /// never collide; returns `false` without mutating state if `id` is
+      /// already bound to a conflicting definition.
+      @discardableResult
+      public func register(id: String, viewBox: String, shapes: String) -> Bool {
+        let key = Array(id.utf8)
+        return synchronized {
+          if let existing = registeredByUTF8ID[key] {
+            if case .symbol(let existingViewBox, let existingShapes) = existing,
+              stringEquals(existingViewBox, viewBox),
+              stringEquals(existingShapes, shapes)
+            {
+              return true
+            }
+            return false
+          }
+          registeredByUTF8ID[key] = .symbol(viewBox: viewBox, shapes: shapes)
           symbols.append((id, viewBox, shapes))
           pendingEstimatedBytes += 40 + id.utf8.count + viewBox.utf8.count + shapes.utf8.count
+          return true
         }
       }
 
@@ -122,27 +171,56 @@ import WebTypes
         return formatSymbolID(value)
       }
 
-      /// The id of the symbol of these shapes, made the first time.
+      /// The id of the symbol of these shapes, made the first time. Resolves
+      /// any exact-UTF-8 hash collision deterministically instead of aliasing
+      /// distinct geometry to the same `<symbol>`.
       func id(viewBox: String, shapes: String) -> String {
-        hashComputationCount += 1
-        let id = Self.symbolID(viewBox: viewBox, shapes: shapes)
-        if ids.insert(id).inserted {
-          symbols.append((id, viewBox, shapes))
-          pendingEstimatedBytes += 40 + id.utf8.count + viewBox.utf8.count + shapes.utf8.count
+        let baseID = Self.symbolID(viewBox: viewBox, shapes: shapes)
+        return synchronized {
+          _hashComputationCount += 1
+          var candidate = baseID
+          var attempt = 1
+          while true {
+            let key = Array(candidate.utf8)
+            if let existing = registeredByUTF8ID[key] {
+              if case .symbol(let existingViewBox, let existingShapes) = existing,
+                stringEquals(existingViewBox, viewBox),
+                stringEquals(existingShapes, shapes)
+              {
+                return candidate
+              }
+              attempt += 1
+              candidate = "\(baseID)-\(intToString(attempt))"
+              continue
+            }
+            registeredByUTF8ID[key] = .symbol(viewBox: viewBox, shapes: shapes)
+            symbols.append((candidate, viewBox, shapes))
+            pendingEstimatedBytes += 40 + candidate.utf8.count + viewBox.utf8.count + shapes.utf8.count
+            return candidate
+          }
         }
-        return id
       }
 
       /// The definitions and symbols not yet written, in a box that draws nothing.
       func writeRest(to out: inout String) {
-        guard hasPending else { return }
+        let pending = synchronized { () -> ([(id: String, markup: String)], [(id: String, viewBox: String, shapes: String)]) in
+          guard defsWritten < defs.count || written < symbols.count else { return ([], []) }
+          let pendingDefs = Array(defs[defsWritten...])
+          let pendingSymbols = Array(symbols[written...])
+          defsWritten = defs.count
+          written = symbols.count
+          pendingEstimatedBytes = 0
+          return (pendingDefs, pendingSymbols)
+        }
+        let pendingDefs = pending.0
+        let pendingSymbols = pending.1
+        guard !pendingDefs.isEmpty || !pendingSymbols.isEmpty else { return }
         out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" class=\"icon-sprite\"")
         out.append(" style=\"position:absolute;width:0;height:0;overflow:hidden\">")
-        for def in defs[defsWritten...] {
+        for def in pendingDefs {
           out.append(def.markup)
         }
-        defsWritten = defs.count
-        for symbol in symbols[written...] {
+        for symbol in pendingSymbols {
           out.append("<symbol id=\"")
           appendEscapedHTML(symbol.id, quotes: true, to: &out)
           out.append("\"")
@@ -154,8 +232,6 @@ import WebTypes
           out.append(">"); out.append(symbol.shapes); out.append("</symbol>")
         }
         out.append("</svg>")
-        written = symbols.count
-        pendingEstimatedBytes = 0
       }
 
       private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
@@ -192,7 +268,7 @@ import WebTypes
       /// Whether this `<svg>` explicitly opted out of icon spriting (`data-sprite="false"`).
       static func optsOut(_ svg: Element) -> Bool {
         for (name, value) in svg.attributes {
-          if name == "data-sprite", value == "false" { return true }
+          if stringEquals(name, "data-sprite"), stringEquals(value, "false") { return true }
         }
         return false
       }
@@ -210,8 +286,8 @@ import WebTypes
         guard !svg.children.isEmpty else { return false }
         var iconClass = false
         for (name, value) in svg.attributes {
-          if name == "data-sprite", value == "false" { return false }
-          if name == "class" {
+          if stringEquals(name, "data-sprite"), stringEquals(value, "false") { return false }
+          if stringEquals(name, "class") {
             for token in value.split(separator: " ") where token.hasSuffix("-icon-view") { iconClass = true }
           }
         }

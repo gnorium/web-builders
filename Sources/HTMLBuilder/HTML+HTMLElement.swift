@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLElement: DOM.Element, HTMLElementBuildable, @unchecked Sendable {
+  public class HTMLElement: DOM.Element, HTMLElementBuildable {
   public init(
     _ name: String, selfClosing: Bool = false, @HTMLBuilder content: () -> [DOM.Node] = { [] }
   ) {

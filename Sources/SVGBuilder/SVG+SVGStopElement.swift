@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGStopElement: SVGElement, @unchecked Sendable {
+  public class SVGStopElement: SVGElement {
     public init() { super.init("stop") }
     public override init(id: Int32) { super.init(id: id) }
   }

@@ -14,8 +14,20 @@ precedencegroup JSTernaryPrecedence {
   higherThan: AssignmentPrecedence
 }
 
-infix operator ?> : JSTernaryPrecedence
-infix operator |> : JSTernaryPrecedence
+precedencegroup JSTernaryElsePrecedence {
+  associativity: right
+  higherThan: AssignmentPrecedence
+  lowerThan: LogicalDisjunctionPrecedence
+}
+
+precedencegroup JSTernaryThenPrecedence {
+  associativity: right
+  higherThan: JSTernaryElsePrecedence
+  lowerThan: LogicalDisjunctionPrecedence
+}
+
+infix operator ?> : JSTernaryThenPrecedence
+infix operator |> : JSTernaryElsePrecedence
 infix operator <| : JSTernaryPrecedence
 infix operator ?| : JSTernaryPrecedence
 infix operator |= : AssignmentPrecedence

@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLDialogElement: HTMLElement, @unchecked Sendable {
+  public class HTMLDialogElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("dialog") { content() }
     }

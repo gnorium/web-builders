@@ -3,6 +3,7 @@ extension ALTO {
   public struct Page: Sendable {
     public let identifier: Swift.String
     public let label: Swift.String?
+    public let printedImgNr: Swift.String?
     public let imageWidth: Int
     public let imageHeight: Int
     public let textLines: [TextLine]
@@ -10,12 +11,14 @@ extension ALTO {
     public init(
       identifier: Swift.String,
       label: Swift.String? = nil,
+      printedImgNr: Swift.String? = nil,
       imageWidth: Int,
       imageHeight: Int,
       textLines: [TextLine]
     ) {
       self.identifier = identifier
       self.label = label
+      self.printedImgNr = printedImgNr
       self.imageWidth = imageWidth
       self.imageHeight = imageHeight
       self.textLines = textLines

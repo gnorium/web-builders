@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTitleElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTitleElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) { super.init("title") { content() } }
     public override init(id: Int32) { super.init(id: id) }
   }

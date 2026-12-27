@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEFuncGElement: SVGElement, SVGFEComponentTransferFunctionElementAttributes, @unchecked Sendable {
+  public class SVGFEFuncGElement: SVGElement, SVGFEComponentTransferFunctionElementAttributes {
     public init() { super.init("feFuncG") }
     public override init(id: Int32) { super.init(id: id) }
   }

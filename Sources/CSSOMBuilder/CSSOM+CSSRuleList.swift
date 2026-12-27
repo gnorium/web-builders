@@ -1,8 +1,12 @@
 import WebTypes
 
+public enum CSSOMIndexError: Error, Sendable, Equatable {
+  case indexOutOfBounds(index: Int, count: Int)
+}
+
 /// https://drafts.csswg.org/cssom/#the-cssrulelist-interface
 extension CSSOM {
-  public final class CSSRuleList: @unchecked Sendable {
+  public final class CSSRuleList {
     private var rules: [CSSOM.CSSRule] = []
 
     public init() {}
@@ -15,7 +19,10 @@ extension CSSOM {
       return rules[index]
     }
 
-    public func insert(_ rule: CSSOM.CSSRule, at index: Int) {
+    public func insert(_ rule: CSSOM.CSSRule, at index: Int) throws(CSSOMIndexError) {
+      guard index >= 0 && index <= rules.count else {
+        throw CSSOMIndexError.indexOutOfBounds(index: index, count: rules.count)
+      }
       rules.insert(rule, at: index)
     }
 

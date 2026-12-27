@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTableColElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTableColElement: HTMLElement {
     public init(_ name: String) {
       super.init(name, selfClosing: stringEquals(name, "col"))
     }

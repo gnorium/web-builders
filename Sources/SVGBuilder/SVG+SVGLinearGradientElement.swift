@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGLinearGradientElement: SVGElement, @unchecked Sendable {
+  public class SVGLinearGradientElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("linearGradient", children: content())
     }

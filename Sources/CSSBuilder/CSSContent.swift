@@ -4,7 +4,7 @@ import WebTypes
 
 /// Protocol for types that can appear inside a @CSSBuilder block.
 /// Mirrors HTMLContent / SVGContent—requires cssText so content can be rendered.
-public protocol CSSContent: Sendable {
+public protocol CSSContent {
   var cssText: String { get }
 }
 

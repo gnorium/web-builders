@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLOptionElement: HTMLElement, @unchecked Sendable {
+  public class HTMLOptionElement: HTMLElement {
     public init(_ text: String? = nil) {
       super.init("option", inline: true) {
         if let text = text { return [DOM.Text(text)] }

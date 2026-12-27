@@ -1,0 +1,373 @@
+import CSSBuilder
+import CSSOMBuilder
+@testable import DOMBuilder
+import Foundation
+import HTMLBuilder
+import SVGBuilder
+import WebTypes
+import XCTest
+
+final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
+
+  // MARK: - F99: DOM.RenderedSnapshot & concurrent IconSprite safety
+
+  func testRenderedSnapshotIsSendableAndEquatable() async {
+    let node = div {
+      span("Hello")
+      span("World")
+    }.class("greeting")
+    let snapshot = DOM.RenderedSnapshot(node)
+    let transferred = await Task.detached { snapshot }.value
+    XCTAssertEqual(transferred, snapshot)
+    XCTAssertEqual(transferred.html, "<div class=\"greeting\"><span>Hello</span> <span>World</span></div>")
+  }
+
+  func testIconSpriteHandlesConcurrentRegistrationAndDynamicHashing() async {
+    let sprite = DOM.IconSprite()
+    await DOM.IconSprite.$current.withValue(sprite) {
+      await withTaskGroup(of: Void.self) { group in
+        for i in 0..<64 {
+          group.addTask {
+            let id = "sym-\(i)"
+            let shapes = "<circle cx=\"\(i)\" cy=\"0\" r=\"1\"/>"
+            XCTAssertTrue(sprite.register(id: id, viewBox: "0 0 10 10", shapes: shapes))
+            XCTAssertTrue(sprite.register(id: id, viewBox: "0 0 10 10", shapes: shapes))
+            _ = svg {
+              circle().cx(Double(i)).cy(1).r(1)
+            }
+            .class("concurrent-icon-view")
+            .viewBox(0, 0, 10, 10)
+            .render()
+          }
+        }
+      }
+    }
+
+    let batchHTML = DOM.IconSprite.renderingStandalone {
+      let body = (0..<16).map { i in
+        svg {
+          circle().cx(Double(i)).cy(0).r(2)
+        }
+        .class("batch-icon-view")
+        .viewBox(0, 0, 10, 10)
+      }
+      return DOM.DocumentFragment(body).render()
+    }
+    for i in 0..<16 {
+      XCTAssertTrue(batchHTML.contains("cx=\"\(i)\""))
+    }
+    var spriteBuffer = ""
+    sprite.writeRest(to: &spriteBuffer)
+    for i in 0..<64 {
+      XCTAssertTrue(spriteBuffer.contains("<symbol id=\"sym-\(i)\""))
+    }
+    XCTAssertEqual(sprite.hashComputationCount, 64)
+  }
+
+  // MARK: - F102: Case-insensitive HTML attribute replacement vs foreign-element casing
+
+  func testHTMLAttributeNamesAreASCIINormalizedAndDeduplicated() {
+    let replaced = div()
+      .addingAttribute("TITLE", "A")
+      .addingAttribute("title", "B")
+    XCTAssertEqual(replaced.render(), "<div title=\"B\"></div>")
+
+    let removed = div()
+      .addingAttribute("TITLE", "A")
+      .removingAttribute("title")
+    XCTAssertEqual(removed.render(), "<div></div>")
+
+    let initDedup = DOM.Element(
+      ns: .html,
+      tag: "div",
+      attributes: [("TITLE", "A"), ("title", "B")]
+    )
+    XCTAssertEqual(initDedup.render(), "<div title=\"B\"></div>")
+
+    let boolRemoved = input()
+      .addingAttribute("DISABLED", "DISABLED")
+      .addingBooleanAttribute("disabled", false)
+    XCTAssertEqual(boolRemoved.render(), "<input/>")
+
+    let directMutation = div()
+    directMutation.attributes.append(("TITLE", "A"))
+    directMutation.attributes.append(("title", "B"))
+    XCTAssertEqual(directMutation.render(), "<div title=\"B\"></div>")
+
+    // Foreign-element (SVG) attributes preserve exact casing.
+    let vector = svg()
+      .addingAttribute("viewBox", "0 0 24 24")
+      .addingAttribute("preserveAspectRatio", "xMidYMid meet")
+    XCTAssertEqual(
+      vector.render(),
+      "<svg viewBox=\"0 0 24 24\" preserveAspectRatio=\"xMidYMid meet\"></svg>"
+    )
+  }
+
+  // MARK: - F103: translate boolean serialization
+
+  func testTranslateBooleanAttributesEmitYesOrNo() {
+    XCTAssertEqual(div().translate(false).render(), "<div translate=\"no\"></div>")
+    XCTAssertEqual(div().translate(true).render(), "<div translate=\"yes\"></div>")
+    XCTAssertEqual(div().translate(.no).render(), "<div translate=\"no\"></div>")
+    XCTAssertEqual(div().translate(.yes).render(), "<div translate=\"yes\"></div>")
+    XCTAssertEqual(div().addingBooleanAttribute("translate", false).render(), "<div translate=\"no\"></div>")
+    XCTAssertEqual(div().addingBooleanAttribute("TRANSLATE", true).render(), "<div translate=\"yes\"></div>")
+    XCTAssertEqual(div().setAttribute("translate", false).render(), "<div translate=\"no\"></div>")
+    XCTAssertEqual(div().setAttribute("TRANSLATE", true).render(), "<div translate=\"yes\"></div>")
+    XCTAssertEqual(input().disabled(true).render(), "<input disabled=\"disabled\"/>")
+    XCTAssertEqual(input().disabled(false).render(), "<input/>")
+  }
+
+  // MARK: - F104: Attribute carriage return escaping
+
+  func testAttributeCarriageReturnIsEscapedAsNumericReference() {
+    XCTAssertEqual(escapeHTMLAttributeValue("a\rb"), "a&#13;b")
+    XCTAssertEqual(div().title("a\rb").render(), "<div title=\"a&#13;b\"></div>")
+    XCTAssertEqual(escapeHTMLTextContent("a\rb"), "a\rb")
+  }
+
+  // MARK: - F105: DocumentFragment sibling spacing
+
+  func testEmptyAndBlockFragmentsDoNotIntroduceSpuriousSpaces() {
+    let emptyBetweenInline = div {
+      span("a")
+      DOM.DocumentFragment([])
+      span("b")
+    }
+    XCTAssertEqual(emptyBetweenInline.render(), "<div><span>a</span> <span>b</span></div>")
+
+    let nestedEmptyBetweenInline = div {
+      span("a")
+      DOM.DocumentFragment([DOM.DocumentFragment([])])
+      span("b")
+    }
+    XCTAssertEqual(nestedEmptyBetweenInline.render(), "<div><span>a</span> <span>b</span></div>")
+
+    let blockFragmentBetweenBlocks = div {
+      div { "a" }
+      DOM.DocumentFragment([div { "x" }])
+      div { "b" }
+    }
+    XCTAssertEqual(blockFragmentBetweenBlocks.render(), "<div><div>a</div><div>x</div><div>b</div></div>")
+
+    let emptyTopLevel = DOM.DocumentFragment([
+      div { "a" },
+      DOM.DocumentFragment([]),
+      div { "b" },
+    ])
+    XCTAssertEqual(emptyTopLevel.render(), "<div>a</div><div>b</div>")
+  }
+
+  // MARK: - F106: Exact UTF-8 sprite ID keying & conflict rejection
+
+  func testIconSpriteDistinguishesNFCAndNFDIDsAndRejectsConflicts() {
+    let nfc = "icon-\u{00E9}"        // é (precomposed)
+    let nfd = "icon-e\u{0301}"        // e + combining acute (decomposed)
+    XCTAssertNotEqual(Array(nfc.utf8), Array(nfd.utf8))
+
+    var registeredNFC = false
+    var registeredNFD = false
+    var rejectedConflict = true
+    var acceptedIdentical = false
+    var rejectedDefCollision = true
+
+    let html = DOM.IconSprite.renderingStandalone {
+      guard let sprite = DOM.IconSprite.current else { return "" }
+      registeredNFC = sprite.register(id: nfc, viewBox: "0 0 10 10", shapes: "<circle/>")
+      registeredNFD = sprite.register(id: nfd, viewBox: "0 0 10 10", shapes: "<rect/>")
+      acceptedIdentical = sprite.register(id: nfc, viewBox: "0 0 10 10", shapes: "<circle/>")
+      rejectedConflict = sprite.register(id: nfc, viewBox: "0 0 10 10", shapes: "<path/>")
+      rejectedDefCollision = sprite.registerDef(id: nfc, markup: "<clipPath id=\"x\"/>")
+      return ""
+    }
+
+    XCTAssertTrue(registeredNFC)
+    XCTAssertTrue(registeredNFD)
+    XCTAssertTrue(acceptedIdentical)
+    XCTAssertFalse(rejectedConflict)
+    XCTAssertFalse(rejectedDefCollision)
+    XCTAssertTrue(html.contains("<symbol id=\"\(nfc)\" viewBox=\"0 0 10 10\"><circle/></symbol>"))
+    XCTAssertTrue(html.contains("<symbol id=\"\(nfd)\" viewBox=\"0 0 10 10\"><rect/></symbol>"))
+    XCTAssertFalse(html.contains("<path/>"))
+    XCTAssertFalse(html.contains("<clipPath"))
+
+    // Conflicting staticSpriteSymbol on an SVG element falls back to its own shapes inline.
+    let conflictRendered = DOM.IconSprite.renderingStandalone {
+      guard let sprite = DOM.IconSprite.current else { return "" }
+      _ = sprite.register(id: "shared-id", viewBox: "0 0 10 10", shapes: "<circle/>")
+      return svg()
+        .viewBox(0, 0, 10, 10)
+        .spriteSymbol(id: "shared-id", viewBox: "0 0 10 10", shapes: "<rect/>")
+        .render()
+    }
+    XCTAssertTrue(conflictRendered.contains("<rect/>"))
+    XCTAssertFalse(conflictRendered.contains("<use href=\"#shared-id\"></use>"))
+  }
+
+  // MARK: - F128: Structured sprite shape retention on DOM.Element
+
+  func testSpriteSymbolRetainsChildElementsAndShapeBuilder() {
+    let circleEl = circle().cx(512).cy(512).r(256)
+    let withChildren = svg()
+      .viewBox(0, 0, 1024, 1024)
+      .spriteSymbol(
+        id: "i-test-children",
+        viewBox: "0 0 1024 1024",
+        shapes: "<circle cx=\"512\" cy=\"512\" r=\"256\"/>",
+        childElements: [circleEl]
+      )
+    XCTAssertEqual(withChildren.spriteChildElements?.count, 1)
+    XCTAssertEqual(withChildren.spriteChildElements?.first?.tag, "circle")
+
+    let withBuilder = svg()
+      .viewBox(0, 0, 1024, 1024)
+      .spriteSymbol(
+        id: "i-test-builder",
+        viewBox: "0 0 1024 1024",
+        shapes: "<circle cx=\"512\" cy=\"512\" r=\"256\"/>",
+        shapeBuilder: { [circle().cx(512).cy(512).r(256)] }
+      )
+    let built = withBuilder.spriteShapeBuilder?()
+    XCTAssertEqual(built?.count, 1)
+    XCTAssertEqual(built?.first?.tag, "circle")
+  }
+
+  // MARK: - F107: Class-derived CSS selector escaping & HTML ASCII whitespace
+
+  func testClassDerivedSelectorSplitsOnHTMLWhitespaceAndEscapesIdentifier() {
+    let rule = selector("&:hover") {
+      color(.red)
+    }
+
+    let dottedCollector = HTMLGlobalStyle.collecting {
+      _ = processStyleBlock(
+        cssItems: [rule],
+        prefix: true,
+        className: "foo.bar extra",
+        existingStyle: nil
+      )
+    }
+    XCTAssertTrue(dottedCollector.getAndReset().contains(".foo\\.bar:hover {"))
+
+    let tabbedCollector = HTMLGlobalStyle.collecting {
+      _ = processStyleBlock(
+        cssItems: [rule],
+        prefix: true,
+        className: "\t\n foo.bar\rextra",
+        existingStyle: nil
+      )
+    }
+    XCTAssertTrue(tabbedCollector.getAndReset().contains(".foo\\.bar:hover {"))
+
+    let whitespaceOnlyCollector = HTMLGlobalStyle.collecting {
+      let result = processStyleBlock(
+        cssItems: [selector("&") { color(.green) }],
+        prefix: true,
+        className: " \t\u{0C}\r\n ",
+        existingStyle: nil
+      )
+      XCTAssertEqual(result.inlineStyle, "color: green;")
+    }
+    XCTAssertEqual(whitespaceOnlyCollector.getAndReset(), "")
+  }
+
+  // MARK: - F108: Reusable style blocks do not mutate caller declarations & multiple sentinels merge
+
+  func testReusableStyleBlockAccumulatesAllSentinelsWithoutMutation() {
+    let firstDecl = CSSOM.CSSStyleDeclaration()
+    firstDecl.appendProperty("display", "flex")
+    let secondDecl = CSSOM.CSSStyleDeclaration()
+    secondDecl.appendProperty("gap", "4px")
+    let deepSelfRule = selector("&") {
+      color(.red)
+      selector("&") {
+        selector("&") {
+          opacity(0.5)
+        }
+      }
+    }
+    let items: [CSSOM.CSSRule] = [
+      CSSOM.CSSStyleRule("", style: firstDecl),
+      CSSOM.CSSStyleRule("", style: secondDecl),
+      deepSelfRule,
+    ]
+
+    let firstRun = processStyleBlock(
+      cssItems: items,
+      prefix: true,
+      className: "",
+      existingStyle: nil
+    )
+    let secondRun = processStyleBlock(
+      cssItems: items,
+      prefix: true,
+      className: "",
+      existingStyle: nil
+    )
+
+    let expected = "display: flex; gap: 4px; color: red; opacity: 0.5;"
+    XCTAssertEqual(firstRun.inlineStyle, expected)
+    XCTAssertEqual(secondRun.inlineStyle, expected)
+    XCTAssertEqual(firstDecl.length, 1)
+    XCTAssertEqual(secondDecl.length, 1)
+    XCTAssertEqual(deepSelfRule.style.length, 1)
+  }
+
+  // MARK: - F110: Exact UTF-8 first-seen global stylesheet deduplication
+
+  func testGlobalStyleDeduplicatesByExactUTF8BytesPreservingFirstSeenOrder() {
+    let unicodeCollector = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".c-\u{00E9} { color: red; }")
+      HTMLGlobalStyle.shared.append(".c-e\u{0301} { color: red; }")
+    }
+    let unicodeCSS = unicodeCollector.getAndReset()
+    XCTAssertTrue(unicodeCSS.contains(".c-\u{00E9} { color: red; }"))
+    XCTAssertTrue(unicodeCSS.contains(".c-e\u{0301} { color: red; }"))
+
+    let repeatedCollector = HTMLGlobalStyle.collecting {
+      for _ in 0..<20 {
+        HTMLGlobalStyle.shared.append(".x { color: red; }")
+        HTMLGlobalStyle.shared.append(".x { color: blue; }")
+      }
+    }
+    let repeatedCSS = repeatedCollector.getAndReset()
+    XCTAssertEqual(
+      repeatedCSS,
+      ".x { color: red; }\n\n.x { color: blue; }\n"
+    )
+  }
+
+  // MARK: - F111: Owner registry deduplication & full reset
+
+  func testGlobalStyleOwnerRegistryDeduplicatesMergesAndClearsAllStateOnReset() async {
+    let collector = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.registerOwner("alpha-view")
+      HTMLGlobalStyle.shared.registerOwner("alpha-view")
+    }
+    let other = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".a { color: red; }", styleSheet: "alpha-view")
+      HTMLGlobalStyle.shared.append(".b { color: blue; }", styleSheet: "beta-view")
+    }
+    collector.append(other)
+    collector.append(collector)  // self-append must not deadlock
+
+    XCTAssertEqual(collector.currentStyleSheetOwners(), ["alpha-view", "beta-view"])
+
+    let firstDrain = collector.getAndResetStyleSheets()
+    XCTAssertEqual(firstDrain.map(\.owner), ["alpha-view", "beta-view"])
+
+    // Re-registering after drain must succeed (ownersWithRules cleared atomically).
+    collector.registerOwner("alpha-view")
+    XCTAssertEqual(collector.currentStyleSheetOwners(), ["alpha-view"])
+    collector.reset()
+    XCTAssertEqual(collector.currentStyleSheetOwners(), [])
+
+    await HTMLGlobalStyle.withRequestCollector(ownersOnly: true) {
+      HTMLGlobalStyle.shared.registerOwner("card-view")
+      XCTAssertEqual(HTMLGlobalStyle.shared.getAndResetStyleSheets().map(\.owner), ["card-view"])
+      HTMLGlobalStyle.shared.registerOwner("card-view")
+      XCTAssertEqual(HTMLGlobalStyle.shared.currentStyleSheets().map(\.owner), ["card-view"])
+    }
+  }
+}

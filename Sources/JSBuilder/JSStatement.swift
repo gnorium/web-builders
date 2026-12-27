@@ -1,11 +1,16 @@
 import EmbeddedSwiftUtilities
 
+public enum JSBuilderError: Error, Sendable, Equatable {
+  case tryWithoutCatchOrFinally
+}
+
 public indirect enum JSStatement: JSContent {
   case const(JSIdentifier, JSExpression)
   case constDestructure([JSIdentifier], JSExpression)  // const { a, b } = expr
   case `let`(JSIdentifier, JSExpression?)
   case `var`(JSIdentifier, JSExpression?)
   case `return`(JSExpression?)
+  case `throw`(JSExpression)
   case expression(JSExpression)
   case function(String, [String], [JSStatement])
   case asyncFunction(String, [String], [JSStatement])
@@ -14,21 +19,35 @@ public indirect enum JSStatement: JSContent {
   case `if`(JSExpression, [JSStatement], [JSStatement]?)
   case `for`(String, JSExpression, String, [JSStatement])  // for (`init`; condition; increment) { body }
   case `while`(JSExpression, [JSStatement])  // while (condition) { body }
-  case tryBlock([JSStatement], String?, [JSStatement])  // try { } catch(e) { }
+  case tryBlock([JSStatement], String?, [JSStatement])  // try { } catch [(e)] { }
+  case tryFinally([JSStatement], catchVar: String?, catchBody: [JSStatement]?, finallyBody: [JSStatement]?)
   case iife([JSStatement])  // (function() { })()
-  case await(JSExpression)  // await expr
+  case await(JSExpression)  // await expr;
   case raw(String)
+
+  public static func validatedTry(
+    _ tryBody: [JSStatement],
+    catchVar: String? = nil,
+    catchBody: [JSStatement]? = nil,
+    finallyBody: [JSStatement]? = nil
+  ) throws -> JSStatement {
+    guard catchBody != nil || finallyBody != nil else {
+      throw JSBuilderError.tryWithoutCatchOrFinally
+    }
+    return .tryFinally(tryBody, catchVar: catchVar, catchBody: catchBody, finallyBody: finallyBody)
+  }
 
   public func render() -> JSStatement { self }
 
   public func render(indent: Int = 0) -> String {
-    let ind = stringRepeating("  ", count: indent)
+    let clampedIndent = safeJSIndent(indent)
+    let ind = stringRepeating("  ", count: clampedIndent)
 
     switch self {
     case .const(let name, let value):
       let nameStr =
         if case .identifier(let n) = name.expression { n } else { name.expression.build() }
-      return "\(ind)const \(nameStr) = \(value.render(indent: indent));"
+      return "\(ind)const \(nameStr) = \(value.renderAssignmentExpression(indent: clampedIndent));"
 
     case .constDestructure(let names, let expr):
       var nameStrs: [String] = []
@@ -40,13 +59,13 @@ public indirect enum JSStatement: JSContent {
         }
       }
       let destructure = "{ \(nameStrs.joinedString(separator: ", ")) }"
-      return "\(ind)const \(destructure) = \(expr.render(indent: indent));"
+      return "\(ind)const \(destructure) = \(expr.renderAssignmentExpression(indent: clampedIndent));"
 
     case .`let`(let name, let value):
       let nameStr =
         if case .identifier(let n) = name.expression { n } else { name.expression.build() }
       if let value = value {
-        return "\(ind)let \(nameStr) = \(value.render(indent: indent));"
+        return "\(ind)let \(nameStr) = \(value.renderAssignmentExpression(indent: clampedIndent));"
       }
       return "\(ind)let \(nameStr);"
 
@@ -54,24 +73,31 @@ public indirect enum JSStatement: JSContent {
       let nameStr =
         if case .identifier(let n) = name.expression { n } else { name.expression.build() }
       if let value = value {
-        return "\(ind)var \(nameStr) = \(value.render(indent: indent));"
+        return "\(ind)var \(nameStr) = \(value.renderAssignmentExpression(indent: clampedIndent));"
       }
       return "\(ind)var \(nameStr);"
 
     case .return(let expr):
       if let expr = expr {
-        return "\(ind)return \(expr.render(indent: indent));"
+        return "\(ind)return \(expr.render(indent: clampedIndent));"
       }
       return "\(ind)return;"
 
+    case .`throw`(let expr):
+      return "\(ind)throw \(expr.render(indent: clampedIndent));"
+
     case .expression(let expr):
-      return "\(ind)\(expr.render(indent: indent));"
+      let rendered = expr.render(indent: clampedIndent)
+      if needsExpressionStatementParens(rendered) {
+        return "\(ind)(\(rendered));"
+      }
+      return "\(ind)\(rendered);"
 
     case .function(let name, let params, let body):
       let paramList = params.joinedString(separator: ", ")
       var bodyLines = ""
       for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: indent + 1))"
+        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
         if index < body.count - 1 {
           bodyLines = "\(bodyLines)\n"
         }
@@ -119,7 +145,7 @@ public indirect enum JSStatement: JSContent {
     case .block(let statements):
       var result = ""
       for (index, item) in statements.enumerated() {
-        result = "\(result)\(item.render(indent: indent))"
+        result = "\(result)\(item.render(indent: clampedIndent))"
         if index < statements.count - 1 {
           result = "\(result)\n"
         }
@@ -127,22 +153,16 @@ public indirect enum JSStatement: JSContent {
       return result
 
     case .`if`(let condition, let thenBlock, let elseBlock):
-      // Single-line if statement (no braces) - but not if the statement is itself an if/block
-      if thenBlock.count == 1 && elseBlock == nil {
-        // We can't easily check for .if case here because of JSStatement,
-        // but we can just render it and see.
-      }
-
       var result = "\(ind)if (\(condition.build())) {\n"
       for (index, item) in thenBlock.enumerated() {
-        result = "\(result)\(item.render(indent: indent + 1))"
+        result = "\(result)\(item.render(indent: clampedIndent + 1))"
         if index < thenBlock.count - 1 { result = "\(result)\n" }
       }
       result = "\(result)\n\(ind)}"
       if let elseBlock = elseBlock {
         result = "\(result) else {\n"
         for (index, item) in elseBlock.enumerated() {
-          result = "\(result)\(item.render(indent: indent + 1))"
+          result = "\(result)\(item.render(indent: clampedIndent + 1))"
           if index < elseBlock.count - 1 { result = "\(result)\n" }
         }
         result = "\(result)\n\(ind)}"
@@ -153,7 +173,7 @@ public indirect enum JSStatement: JSContent {
       let paramList = params.joinedString(separator: ", ")
       var bodyLines = ""
       for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: indent + 1))"
+        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
         if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
       }
       return "\(ind)async function \(name)(\(paramList)) {\n\(bodyLines)\n\(ind)}"
@@ -161,7 +181,7 @@ public indirect enum JSStatement: JSContent {
     case .`for`(let `init`, let condition, let increment, let body):
       var bodyLines = ""
       for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: indent + 1))"
+        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
         if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
       }
       return "\(ind)for (\(`init`); \(condition.build()); \(increment)) {\n\(bodyLines)\n\(ind)}"
@@ -169,43 +189,138 @@ public indirect enum JSStatement: JSContent {
     case .`while`(let condition, let body):
       var bodyLines = ""
       for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: indent + 1))"
+        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
         if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
       }
       return "\(ind)while (\(condition.build())) {\n\(bodyLines)\n\(ind)}"
 
     case .tryBlock(let tryBody, let catchVar, let catchBody):
-      var result = "\(ind)try {\n"
-      for (index, item) in tryBody.enumerated() {
-        result = "\(result)\(item.render(indent: indent + 1))"
-        if index < tryBody.count - 1 { result = "\(result)\n" }
-      }
-      result = "\(result)\n\(ind)}"
-      if let catchVar = catchVar {
-        result = "\(result) catch (\(catchVar)) {\n"
-        for (index, item) in catchBody.enumerated() {
-          result = "\(result)\(item.render(indent: indent + 1))"
-          if index < catchBody.count - 1 { result = "\(result)\n" }
-        }
-        result = "\(result)\n\(ind)}"
-      }
-      return result
+      return renderTry(
+        tryBody: tryBody,
+        catchVar: catchVar,
+        catchBody: catchBody,
+        finallyBody: nil,
+        indent: clampedIndent
+      )
+
+    case .tryFinally(let tryBody, let catchVar, let catchBody, let finallyBody):
+      precondition(
+        catchBody != nil || finallyBody != nil,
+        "JS try statement requires a catch or finally clause"
+      )
+      return renderTry(
+        tryBody: tryBody,
+        catchVar: catchVar,
+        catchBody: catchBody,
+        finallyBody: finallyBody,
+        indent: clampedIndent
+      )
 
     case .iife(let body):
       var bodyLines = ""
       for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: indent + 1))"
+        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
         if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
       }
       return "\(ind)(function() {\n\(bodyLines)\n\(ind)})();"
 
     case .await(let expr):
-      return "\(ind)\(JSExpression.awaitExpression(expr).render(indent: indent))"
+      return "\(ind)\(JSExpression.awaitExpression(expr).render(indent: clampedIndent));"
 
     case .raw(let content):
       return "\(ind)\(content)"
     }
   }
+}
+
+private func renderTry(
+  tryBody: [JSStatement],
+  catchVar: String?,
+  catchBody: [JSStatement]?,
+  finallyBody: [JSStatement]?,
+  indent: Int
+) -> String {
+  let ind = stringRepeating("  ", count: indent)
+  var result = "\(ind)try {\n"
+  for (index, item) in tryBody.enumerated() {
+    result = "\(result)\(item.render(indent: indent + 1))"
+    if index < tryBody.count - 1 { result = "\(result)\n" }
+  }
+  result = "\(result)\n\(ind)}"
+  if let catchBody = catchBody {
+    if let catchVar = catchVar {
+      result = "\(result) catch (\(catchVar)) {\n"
+    } else {
+      result = "\(result) catch {\n"
+    }
+    for (index, item) in catchBody.enumerated() {
+      result = "\(result)\(item.render(indent: indent + 1))"
+      if index < catchBody.count - 1 { result = "\(result)\n" }
+    }
+    result = "\(result)\n\(ind)}"
+  }
+  if let finallyBody = finallyBody {
+    result = "\(result) finally {\n"
+    for (index, item) in finallyBody.enumerated() {
+      result = "\(result)\(item.render(indent: indent + 1))"
+      if index < finallyBody.count - 1 { result = "\(result)\n" }
+    }
+    result = "\(result)\n\(ind)}"
+  }
+  return result
+}
+
+private func isASCIIJSWhitespace(_ b: UInt8) -> Bool {
+  b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C || b == 0x0B
+}
+
+private func isJSIdentContinueByte(_ b: UInt8) -> Bool {
+  (b >= 0x41 && b <= 0x5A)
+    || (b >= 0x61 && b <= 0x7A)
+    || (b >= 0x30 && b <= 0x39)
+    || b == 0x5F
+    || b == 0x24
+}
+
+private func startsWithKeywordToken(_ bytes: [UInt8], from start: Int, keyword: [UInt8]) -> Bool {
+  guard start + keyword.count <= bytes.count else { return false }
+  var i = 0
+  while i < keyword.count {
+    if bytes[start + i] != keyword[i] { return false }
+    i += 1
+  }
+  let end = start + keyword.count
+  if end < bytes.count && isJSIdentContinueByte(bytes[end]) {
+    return false
+  }
+  return true
+}
+
+private func needsExpressionStatementParens(_ rendered: String) -> Bool {
+  let bytes = Array(rendered.utf8)
+  var i = 0
+  while i < bytes.count && isASCIIJSWhitespace(bytes[i]) { i += 1 }
+  guard i < bytes.count else { return false }
+  if bytes[i] == 0x7B { return true }  // '{'
+  let functionKW: [UInt8] = [0x66, 0x75, 0x6E, 0x63, 0x74, 0x69, 0x6F, 0x6E]  // "function"
+  let classKW: [UInt8] = [0x63, 0x6C, 0x61, 0x73, 0x73]  // "class"
+  let asyncKW: [UInt8] = [0x61, 0x73, 0x79, 0x6E, 0x63]  // "async"
+  let letKW: [UInt8] = [0x6C, 0x65, 0x74]  // "let"
+  if startsWithKeywordToken(bytes, from: i, keyword: functionKW) { return true }
+  if startsWithKeywordToken(bytes, from: i, keyword: classKW) { return true }
+  if startsWithKeywordToken(bytes, from: i, keyword: asyncKW) {
+    var j = i + asyncKW.count
+    while j < bytes.count && (bytes[j] == 0x20 || bytes[j] == 0x09 || bytes[j] == 0x0C || bytes[j] == 0x0B) {
+      j += 1
+    }
+    if startsWithKeywordToken(bytes, from: j, keyword: functionKW) { return true }
+  }
+  if startsWithKeywordToken(bytes, from: i, keyword: letKW) {
+    var j = i + letKW.count
+    while j < bytes.count && isASCIIJSWhitespace(bytes[j]) { j += 1 }
+    if j < bytes.count && bytes[j] == 0x5B { return true }  // '['
+  }
+  return false
 }
 
 // MARK: - JSStatement Helpers
@@ -309,6 +424,14 @@ public struct JSTryCatch {
     }
     return .tryBlock(tryStatements, catchVar.expression.build(), catchBody())
   }
+
+  public func `catch`(@JSBuilder catchBody: () -> [JSStatement]) -> JSStatement {
+    .tryBlock(tryStatements, nil, catchBody())
+  }
+
+  public func finally(@JSBuilder finallyBody: () -> [JSStatement]) -> JSStatement {
+    .tryFinally(tryStatements, catchVar: nil, catchBody: nil, finallyBody: finallyBody())
+  }
 }
 
 /// Create try-catch block with beautiful syntax: `try` { ... }.catch("e") { ... }
@@ -365,7 +488,7 @@ public func call(_ funcName: String, _ args: [JSExpression]) -> JSStatement {
 }
 
 public func `throw`(_ expr: JSExpression) -> JSStatement {
-  .expression(.throwExpression(expr))
+  .`throw`(expr)
 }
 
 public func |= (lhs: JSConstDeclarator, rhs: JSExpression) -> JSStatement {

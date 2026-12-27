@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFilterElement: SVGElement, @unchecked Sendable {
+  public class SVGFilterElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("filter", children: content())
     }

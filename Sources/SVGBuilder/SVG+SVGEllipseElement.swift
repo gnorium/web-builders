@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGEllipseElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGEllipseElement: SVGElement, SVGGraphicsElementBuildable {
     public init() { super.init("ellipse") }
     public override init(id: Int32) { super.init(id: id) }
   }

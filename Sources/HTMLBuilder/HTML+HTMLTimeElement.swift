@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTimeElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTimeElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("time", inline: true) { content() }
     }

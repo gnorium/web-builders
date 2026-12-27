@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGSymbolElement: SVGElement, @unchecked Sendable {
+  public class SVGSymbolElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("symbol", children: content())
     }

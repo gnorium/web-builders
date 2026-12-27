@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLCanvasElement: HTMLElement, @unchecked Sendable {
+  public class HTMLCanvasElement: HTMLElement {
     public init() {
       super.init("canvas")
     }

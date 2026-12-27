@@ -3,7 +3,7 @@ import WebTypes
 
 /// https://drafts.csswg.org/css-animations/#interface-csskeyframesrule
 extension CSSOM {
-  public final class CSSKeyframesRule: CSSOM.CSSRule, @unchecked Sendable {
+  public final class CSSKeyframesRule: CSSOM.CSSRule {
     public var keyframesName: CSS.KeyframesName
     public var name: String {
       get { keyframesName.value }
@@ -26,15 +26,28 @@ extension CSSOM {
     public override var cssText: String {
       let items = cssRules.items
       if items.isEmpty { return "" }
-      var body = ""
+      var buffer: [UInt8] = []
+      buffer.reserveCapacity(items.count * 48 + 32)
+      buffer.append(contentsOf: "@keyframes ".utf8)
+      buffer.append(contentsOf: keyframesName.value.utf8)
+      buffer.append(contentsOf: " {\n".utf8)
       for rule in items {
-        body = "\(body)\(rule.cssText)\n"
+        let text = rule.cssText
+        if !stringIsEmpty(text) {
+          buffer.append(contentsOf: text.utf8)
+          buffer.append(0x0A)  // '\n'
+        }
       }
-      return "@keyframes \(keyframesName.value) {\n\(body)}"
+      buffer.append(0x7D)  // '}'
+      return String(decoding: buffer, as: UTF8.self)
     }
 
     public func appendRule(_ rule: CSSOM.CSSKeyframeRule) {
       cssRules.append(rule)
+    }
+
+    public override func deepCopy() -> CSSOM.CSSRule {
+      CSSOM.CSSKeyframesRule(keyframesName, rules: cssRules.items.map { $0.deepCopy() })
     }
   }
 }

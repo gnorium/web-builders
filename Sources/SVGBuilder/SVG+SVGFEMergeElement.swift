@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEMergeElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFEMergeElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("feMerge", children: content())
     }

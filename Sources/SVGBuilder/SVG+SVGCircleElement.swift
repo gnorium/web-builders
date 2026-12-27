@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGCircleElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGCircleElement: SVGElement, SVGGraphicsElementBuildable {
     public init() { super.init("circle", selfClosing: true) }
     public override init(id: Int32) { super.init(id: id) }
   }

@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGTextElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGTextElement: SVGElement, SVGGraphicsElementBuildable {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("text", children: content())
     }

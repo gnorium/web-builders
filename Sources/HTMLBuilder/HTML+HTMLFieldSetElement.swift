@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLFieldSetElement: HTMLElement, @unchecked Sendable {
+  public class HTMLFieldSetElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("fieldset") { content() }
     }

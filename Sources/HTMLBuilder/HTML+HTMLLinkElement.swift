@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLLinkElement: HTMLElement, @unchecked Sendable {
+  public class HTMLLinkElement: HTMLElement {
     public init() {
       super.init("link", selfClosing: true)
     }

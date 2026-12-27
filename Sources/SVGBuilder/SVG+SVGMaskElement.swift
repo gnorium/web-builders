@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGMaskElement: SVGElement, @unchecked Sendable {
+  public class SVGMaskElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("mask", children: content())
     }

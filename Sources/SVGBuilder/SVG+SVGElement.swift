@@ -4,7 +4,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  open class SVGElement: DOM.Element, SVGElementBuildable, @unchecked Sendable {
+  open class SVGElement: DOM.Element, SVGElementBuildable {
     public init(
       _ tag: String, attributes: [(String, String)] = [], children: [DOM.Node] = [],
       selfClosing: Bool = false

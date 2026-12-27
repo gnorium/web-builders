@@ -8,7 +8,7 @@ extension MathML {
   /// A MathML element. MathML Core gives every element of the language one
   /// DOM interface, `MathMLElement`, so one class serves them all, named by
   /// its tag (`math`, `mrow`, `mi`, `mfrac`…).
-  open class MathMLElement: DOM.Element, @unchecked Sendable {
+  open class MathMLElement: DOM.Element {
     public init(
       _ tag: String, attributes: [(String, String)] = [], @MathMLBuilder content: () -> [DOM.Node] = { [] }
     ) {

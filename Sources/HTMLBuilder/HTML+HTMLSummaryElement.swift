@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLSummaryElement: HTMLElement, @unchecked Sendable {
+  public class HTMLSummaryElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("summary", inline: true) { content() }
     }

@@ -142,50 +142,50 @@ final class Wave38BuildersCorrectnessTests: XCTestCase {
   func testJSStatementAwaitParenthesizesLowPrecedenceExpressions() {
     XCTAssertEqual(
       JSStatement.await(.assign(.identifier("x"), .call("fetchValue", []))).render(indent: 0),
-      "await (x = fetchValue())"
+      "await (x = fetchValue());"
     )
     XCTAssertEqual(
       JSStatement.await(.compoundAssign("+", .identifier("x"), .call("delta", []))).render(indent: 0),
-      "await (x += delta())"
+      "await (x += delta());"
     )
     XCTAssertEqual(
       JSStatement.await(.ternary(.identifier("ok"), .call("a", []), .call("b", []))).render(indent: 0),
-      "await (ok ? a() : b())"
+      "await (ok ? a() : b());"
     )
     XCTAssertEqual(
       JSStatement.await(.binary("+", .identifier("a"), .identifier("b"))).render(indent: 0),
-      "await (a + b)"
+      "await (a + b);"
     )
     XCTAssertEqual(
       JSStatement.await(.nullishCoalesce(.identifier("a"), .identifier("b"))).render(indent: 0),
-      "await (a ?? b)"
+      "await (a ?? b);"
     )
     XCTAssertEqual(
       JSStatement.await(.arrowFunction([], [.return(.number(1))])).render(indent: 0),
-      "await (() => {\n  return 1;\n})"
+      "await (() => {\n  return 1;\n});"
     )
   }
 
   func testJSStatementAwaitPreservesHighPrecedenceAndIndent() {
     XCTAssertEqual(
       JSStatement.await(.call("fetchValue", [])).render(indent: 0),
-      "await fetchValue()"
+      "await fetchValue();"
     )
     XCTAssertEqual(
       JSStatement.await(.methodCall(.identifier("res"), "json", [])).render(indent: 0),
-      "await res.json()"
+      "await res.json();"
     )
     XCTAssertEqual(
       JSStatement.await(.identifier("promise")).render(indent: 0),
-      "await promise"
+      "await promise;"
     )
     XCTAssertEqual(
       JSStatement.await(.awaitExpression(.call("f", []))).render(indent: 0),
-      "await await f()"
+      "await await f();"
     )
     XCTAssertEqual(
       JSStatement.await(.assign(.identifier("x"), .call("fetchValue", []))).render(indent: 2),
-      "    await (x = fetchValue())"
+      "    await (x = fetchValue());"
     )
   }
 

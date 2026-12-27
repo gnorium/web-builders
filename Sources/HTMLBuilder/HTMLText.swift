@@ -2,7 +2,7 @@ import DOMBuilder
 import EmbeddedSwiftUtilities
 import WebTypes
 
-public class HTMLText: DOM.Text, @unchecked Sendable, ExpressibleByStringInterpolation {
+public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
   public init(content: String, isRaw: Bool = false) {
     super.init(content, isRaw: isRaw)
   }

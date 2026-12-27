@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGAnimateTransformElement: SVGElement, @unchecked Sendable {
+  public class SVGAnimateTransformElement: SVGElement {
     public init() { super.init("animateTransform") }
     public override init(id: Int32) { super.init(id: id) }
   }

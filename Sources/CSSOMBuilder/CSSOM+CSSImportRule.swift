@@ -3,7 +3,7 @@ import WebTypes
 
 /// https://drafts.csswg.org/cssom/#the-cssimportrule-interface
 extension CSSOM {
-  public final class CSSImportRule: CSSOM.CSSRule, @unchecked Sendable {
+  public final class CSSImportRule: CSSOM.CSSRule {
     public let href: String
     public let media: CSSOM.MediaList
 
@@ -17,6 +17,10 @@ extension CSSOM {
     public override var cssText: String {
       let mediaSuffix = stringIsEmpty(media.mediaText) ? "" : " \(media.mediaText)"
       return "@import \"\(cssEscapeString(href))\"\(mediaSuffix);"
+    }
+
+    public override func deepCopy() -> CSSOM.CSSRule {
+      CSSOM.CSSImportRule(href, media: stringIsEmpty(media.mediaText) ? nil : media.mediaText)
     }
   }
 }

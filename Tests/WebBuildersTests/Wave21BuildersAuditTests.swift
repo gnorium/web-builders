@@ -283,7 +283,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     ])
     XCTAssertEqual(
       multilineMethod.build(),
-      "{\n  [\"__proto__\"]() {\n    return null;\n  }\n}"
+      "{\n  [\"__proto__\"]: function() {\n    return null;\n  }\n}"
     )
   }
 }

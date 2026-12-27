@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLInputElement: HTMLElement, @unchecked Sendable {
+  public class HTMLInputElement: HTMLElement {
     public init() {
       super.init("input", selfClosing: true)
     }

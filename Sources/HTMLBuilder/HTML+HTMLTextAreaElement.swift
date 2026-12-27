@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTextAreaElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTextAreaElement: HTMLElement {
     /// Creates a `<textarea>` element. HTML serialization in `DOM.Element`
     /// prepends an extra `\n` when the text begins with `\n` or `\r` so HTML5's
     /// leading-newline strip preserves the exact value on round-trip parsing.

@@ -45,14 +45,14 @@ public struct JSBuilder: Sendable {
   /// Helper for generating raw JavaScript strings.
   public static func render(indent: Int = 0, @JSBuilder _ content: () -> [JSStatement]) -> String {
     let items = content()
-    var result = ""
+    var out = StringBuffer()
     for (index, item) in items.enumerated() {
-      result = "\(result)\(item.render(indent: indent))"
+      out.append(item.render(indent: indent))
       if index < items.count - 1 {
-        result = "\(result)\n"
+        out.append("\n")
       }
     }
-    return result
+    return out.build()
   }
 }
 

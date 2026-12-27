@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLLabelElement: HTMLElement, @unchecked Sendable {
+  public class HTMLLabelElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("label", inline: true) { content() }
     }

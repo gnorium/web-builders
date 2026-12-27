@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLImageElement: HTMLElement, @unchecked Sendable {
+  public class HTMLImageElement: HTMLElement {
     public init() {
       super.init("img", selfClosing: true)
     }

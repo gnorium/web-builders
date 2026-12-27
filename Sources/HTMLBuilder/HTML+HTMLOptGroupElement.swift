@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLOptGroupElement: HTMLElement, @unchecked Sendable {
+  public class HTMLOptGroupElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("optgroup") { content() }
     }

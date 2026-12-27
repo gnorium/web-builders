@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLLegendElement: HTMLElement, @unchecked Sendable {
+  public class HTMLLegendElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("legend", inline: true) { content() }
     }

@@ -62,4 +62,10 @@ final class JSExpressionPrecedenceTests: XCTestCase {
     XCTAssertEqual(JSExpression.member(.object([("a", .number(1))]), "a").build(), "({ a: 1 }).a")
     XCTAssertEqual(JSExpression.member(.member(a, "b"), "c").build(), "a.b.c")
   }
+
+  func testSwiftTernaryOperatorPrecedenceAndChaining() {
+    XCTAssertEqual((a ?> b |> c).build(), "a ? b : c")
+    XCTAssertEqual((a ?> b |> c ?> d |> e).build(), "a ? b : c ? d : e")
+    XCTAssertEqual(((a > 0).expression ?> (b + 1).expression |> (c - 1).expression).build(), "(a > 0) ? b + 1 : c - 1")
+  }
 }

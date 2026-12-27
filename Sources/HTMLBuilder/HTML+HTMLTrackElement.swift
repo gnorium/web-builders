@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTrackElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTrackElement: HTMLElement {
     public init() {
       super.init("track", selfClosing: true)
     }

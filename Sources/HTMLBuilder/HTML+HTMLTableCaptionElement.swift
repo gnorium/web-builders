@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLTableCaptionElement: HTMLElement, @unchecked Sendable {
+  public class HTMLTableCaptionElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("caption") { content() }
     }

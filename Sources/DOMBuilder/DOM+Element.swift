@@ -2,13 +2,19 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension DOM {
-  open class Element: Node, @unchecked Sendable {
+  open class Element: Node {
     public let ns: DOM.Namespace
     public let tag: String
     public var attributes: [(String, String)]
     public var children: [Node]
     public let selfClosing: Bool
     public let inline: Bool
+    /// Structured child shape elements retained for non-HTML exports (e.g.
+    /// `SVG.XMLDocument`) when a sprite-backed SVG omits ordinary `children`.
+    public internal(set) var spriteChildElements: [DOM.Element]? = nil
+    /// Lazy factory returning structured child shape elements for sprite-backed
+    /// SVGs during non-HTML exports.
+    public var spriteShapeBuilder: (() -> [DOM.Element])? = nil
     #if SERVER
       /// Pre-registered static icon symbol (`id`, `viewBox`, `shapes`). When set
       /// on an `<svg>` element rendered under an active `IconSprite` (unless
@@ -28,7 +34,7 @@ extension DOM {
     ) {
       self.ns = ns
       self.tag = tag
-      self.attributes = attributes
+      self.attributes = Self.normalizedAttributes(attributes, ns: ns)
       self.children = children
       self.selfClosing = selfClosing
       self.inline = inline
@@ -45,14 +51,26 @@ extension DOM {
       super.init(id: id)
     }
 
-    /// Attaches a pre-registered static SVG sprite symbol on the server so
-    /// repeated icon renders skip child geometry traversal and FNV-1a hashing.
-    /// No-op on `CLIENT` (zero WASM overhead).
+    /// Attaches a pre-registered static SVG sprite symbol on the server and
+    /// optionally retains structured shape elements/builder for `SVG.XMLDocument`
+    /// export across both server and client.
     @discardableResult
-    public func spriteSymbol(id: String, viewBox: String, shapes: String) -> Self {
+    public func spriteSymbol(
+      id: String,
+      viewBox: String,
+      shapes: String,
+      childElements: [DOM.Element]? = nil,
+      shapeBuilder: (() -> [DOM.Element])? = nil
+    ) -> Self {
       #if SERVER
         staticSpriteSymbol = (id: id, viewBox: viewBox, shapes: shapes)
       #endif
+      if let childElements {
+        self.spriteChildElements = childElements
+      }
+      if let shapeBuilder {
+        self.spriteShapeBuilder = shapeBuilder
+      }
       return self
     }
 
@@ -85,17 +103,18 @@ extension DOM {
       // An inline element, or one holding text, ran its children together
       // as written, and still does.
       let preserves = preserveWhitespace || tag == "textarea" || tag == "pre"
-      let isPacked = packed || preserves || inline || Self.containsDirectText(children)
+      let flatChildren = Self.flattenFragments(children)
+      let isPacked = packed || preserves || inline || Self.containsDirectText(flatChildren)
       // A static icon: its shapes once, as the page's symbol (`IconSprite`).
       if tag == "svg", let sprite = IconSprite.current {
         if let sym = staticSpriteSymbol, !IconSprite.optsOut(self) {
-          sprite.register(id: sym.id, viewBox: sym.viewBox, shapes: sym.shapes)
-          out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#")
-          appendEscapedHTML(sym.id, quotes: true, to: &out)
-          out.append("\"></use></svg>")
-          return
-        }
-        if IconSprite.spritable(self) {
+          if sprite.register(id: sym.id, viewBox: sym.viewBox, shapes: sym.shapes) {
+            out.append("<svg"); writeAttributes(to: &out); out.append("><use href=\"#")
+            appendEscapedHTML(sym.id, quotes: true, to: &out)
+            out.append("\"></use></svg>")
+            return
+          }
+        } else if IconSprite.spritable(self) {
           var shapes = ""
           shapes.reserveCapacity(256)
           for child in children {
@@ -108,34 +127,32 @@ extension DOM {
           return
         }
       }
-      if DOM.prettyHTML, !isPacked, !children.isEmpty {
-        writePretty(to: &out, indent: indent)
+      if DOM.prettyHTML, !isPacked, !flatChildren.isEmpty {
+        writePretty(to: &out, indent: indent, children: flatChildren)
         return
       }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
       // HTML5 strips a single leading newline immediately after `<textarea>` or `<pre>`
       // during parsing; emit an extra LF when the content begins with LF or CR.
-      if (tag == "textarea" || tag == "pre"), Self.startsWithNewline(children) {
+      if (tag == "textarea" || tag == "pre"), Self.startsWithNewline(flatChildren) {
         out.append("\n")
       }
-      if tag == "svg", children.isEmpty, let sym = staticSpriteSymbol {
+      if tag == "svg", flatChildren.isEmpty, let sym = staticSpriteSymbol {
         out.append(sym.shapes)
       } else if tag == "body", let sprite = IconSprite.current {
         var bodyContent = ""
-        bodyContent.reserveCapacity(min(max(4096, children.count * 256), 65_536))
-        for (index, child) in children.enumerated() {
-          if !isPacked, index > 0, Self.spaced(children[index - 1], child) { bodyContent.append(" ") }
-          let childPacked = (child is DocumentFragment) ? isPacked : preserves
-          child.write(to: &bodyContent, indent: 0, packed: childPacked, preserveWhitespace: preserves)
+        bodyContent.reserveCapacity(min(max(4096, flatChildren.count * 256), 65_536))
+        for (index, child) in flatChildren.enumerated() {
+          if !isPacked, index > 0, Self.spaced(flatChildren[index - 1], child) { bodyContent.append(" ") }
+          child.write(to: &bodyContent, indent: 0, packed: preserves, preserveWhitespace: preserves)
         }
         out.reserveCapacity(out.utf8.count + sprite.estimatedPendingBytes + bodyContent.utf8.count + 8)
         sprite.writeRest(to: &out)
         out.append(bodyContent)
       } else {
-        for (index, child) in children.enumerated() {
-          if !isPacked, index > 0, Self.spaced(children[index - 1], child) { out.append(" ") }
-          let childPacked = (child is DocumentFragment) ? isPacked : preserves
-          child.write(to: &out, indent: 0, packed: childPacked, preserveWhitespace: preserves)
+        for (index, child) in flatChildren.enumerated() {
+          if !isPacked, index > 0, Self.spaced(flatChildren[index - 1], child) { out.append(" ") }
+          child.write(to: &out, indent: 0, packed: preserves, preserveWhitespace: preserves)
         }
       }
       out.append("</"); out.append(tag); out.append(">")
@@ -144,14 +161,14 @@ extension DOM {
     /// `DOM.prettyHTML`'s form: each element child on its own line, indented
     /// two spaces a level, as the source reads best (a child that renders
     /// nothing takes no line).
-    private func writePretty(to out: inout String, indent: Int) {
+    private func writePretty(to out: inout String, indent: Int, children flatChildren: [Node]) {
       for _ in 0..<max(indent, 0) { out.append("  ") }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
       var written = 0
       if tag == "body", let sprite = IconSprite.current {
         var bodyContent = ""
-        bodyContent.reserveCapacity(min(max(4096, children.count * 256), 65_536))
-        for child in children {
+        bodyContent.reserveCapacity(min(max(4096, flatChildren.count * 256), 65_536))
+        for child in flatChildren {
           bodyContent.append("\n")
           let before = bodyContent.utf8.count
           child.write(to: &bodyContent, indent: indent + 1)
@@ -167,7 +184,7 @@ extension DOM {
         }
         out.append(bodyContent)
       } else {
-        for child in children {
+        for child in flatChildren {
           out.append("\n")
           let before = out.utf8.count
           child.write(to: &out, indent: indent + 1)
@@ -191,17 +208,19 @@ extension DOM {
 
     static func isPhrasing(_ node: Node) -> Bool {
       if let element = node as? Element { return phrasing.contains(element.tag) }
-      return node is Text || node is DocumentFragment
+      return node is Text
     }
 
-    /// Whether the two siblings keep a space between them, as the line
-    /// break the renderer wrote between them made one.
+    /// Whether the two siblings keep a space between them, peering through
+    /// `DocumentFragment` boundaries so empty or block fragments never insert
+    /// spurious whitespace.
     static func spaced(_ a: Node, _ b: Node) -> Bool {
-      isPhrasing(a) || isPhrasing(b)
+      guard let left = lastEffectiveNode(a), let right = firstEffectiveNode(b) else { return false }
+      return isPhrasing(left) || isPhrasing(right)
     }
 
     private func writeAttributes(to out: inout String) {
-      for attr in attributes {
+      for attr in Self.normalizedAttributes(attributes, ns: ns) {
         out.append(" "); out.append(attr.0); out.append("=\"")
         appendEscapedHTML(attr.1, quotes: true, to: &out)
         out.append("\"")
@@ -263,9 +282,30 @@ extension DOM {
       }
     }
 
-    /// ASCII-lowercases a tag name without pulling in Unicode normalization
-    /// tables (unsafe in Embedded Swift WASM).
-    private static func asciiLowercased(_ value: String) -> String {
+    /// The tag name to emit: `element.tag` when built in Swift, or the
+    /// ASCII-lowercased browser `tagName` for hydrated/browser-backed nodes
+    /// (where HTML `Element.tagName` returns uppercase names like `"BUTTON"`).
+    internal static func effectiveTag(of element: Element) -> String {
+      stringIsEmpty(element.tag) ? asciiLowercased(element.tagName) : element.tag
+    }
+
+    static func isPhrasing(_ node: Node) -> Bool {
+      if let element = node as? Element {
+        return isPhrasingTag(asciiLowercased(effectiveTag(of: element)))
+      }
+      return node is Text
+    }
+
+    /// Whether the two siblings keep a space between them (matching `#if SERVER`),
+    /// peering through `DocumentFragment` boundaries.
+    static func spaced(_ a: Node, _ b: Node) -> Bool {
+      guard let left = lastEffectiveNode(a), let right = firstEffectiveNode(b) else { return false }
+      return isPhrasing(left) || isPhrasing(right)
+    }
+    #endif
+
+    /// ASCII-lowercases a string using raw UTF-8 bytes (WASM-safe; leaves non-ASCII bytes untouched).
+    internal static func asciiLowercased(_ value: String) -> String {
       var hasUpper = false
       for byte in value.utf8 where byte >= 65 && byte <= 90 {
         hasUpper = true
@@ -280,25 +320,141 @@ extension DOM {
       return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// The tag name to emit: `element.tag` when built in Swift, or the
-    /// ASCII-lowercased browser `tagName` for hydrated/browser-backed nodes
-    /// (where HTML `Element.tagName` returns uppercase names like `"BUTTON"`).
-    internal static func effectiveTag(of element: Element) -> String {
-      stringIsEmpty(element.tag) ? asciiLowercased(element.tagName) : element.tag
-    }
-
-    static func isPhrasing(_ node: Node) -> Bool {
-      if let element = node as? Element {
-        return isPhrasingTag(asciiLowercased(effectiveTag(of: element)))
+    /// Normalizes HTML attribute names to ASCII lowercase while preserving
+    /// case-sensitive foreign-element (SVG/MathML) attribute names.
+    internal func normalizedAttributeName(_ key: String) -> String {
+      if case .html = ns {
+        return Self.asciiLowercased(key)
       }
-      return node is Text || node is DocumentFragment
+      return key
     }
 
-    /// Whether the two siblings keep a space between them (matching `#if SERVER`).
-    static func spaced(_ a: Node, _ b: Node) -> Bool {
-      isPhrasing(a) || isPhrasing(b)
+    /// Deduplicates HTML attributes case-insensitively (ASCII, last-write-wins)
+    /// while leaving foreign-element attributes untouched.
+    internal static func normalizedAttributes(
+      _ attrs: [(String, String)], ns: DOM.Namespace
+    ) -> [(String, String)] {
+      guard case .html = ns, !attrs.isEmpty else { return attrs }
+      if attrs.count == 1 {
+        let lower = asciiLowercased(attrs[0].0)
+        return stringEquals(lower, attrs[0].0) ? attrs : [(lower, attrs[0].1)]
+      }
+      var needsWork = false
+      for i in 0..<attrs.count {
+        let lower = asciiLowercased(attrs[i].0)
+        if !stringEquals(lower, attrs[i].0) {
+          needsWork = true
+          break
+        }
+        var j = i + 1
+        while j < attrs.count {
+          if stringEquals(lower, asciiLowercased(attrs[j].0)) {
+            needsWork = true
+            break
+          }
+          j += 1
+        }
+        if needsWork { break }
+      }
+      guard needsWork else { return attrs }
+      var result: [(String, String)] = []
+      result.reserveCapacity(attrs.count)
+      for (key, value) in attrs {
+        let normalized = asciiLowercased(key)
+        result.removeAll { stringEquals($0.0, normalized) }
+        result.append((normalized, value))
+      }
+      return result
     }
-    #endif
+
+    /// Iteratively flattens non-live `DOM.DocumentFragment` nodes so sibling
+    /// spacing is computed on effective child nodes only.
+    internal static func flattenFragments(_ nodes: [Node]) -> [Node] {
+      var hasFragment = false
+      for node in nodes {
+        if let fragment = node as? DocumentFragment {
+          #if CLIENT
+            if fragment.id < 0 { hasFragment = true; break }
+          #else
+            hasFragment = true; break
+          #endif
+        }
+      }
+      guard hasFragment else { return nodes }
+      var out: [Node] = []
+      out.reserveCapacity(nodes.count)
+      var stack: [Node] = []
+      var i = nodes.count - 1
+      while i >= 0 {
+        stack.append(nodes[i])
+        i -= 1
+      }
+      while let current = stack.popLast() {
+        if let fragment = current as? DocumentFragment {
+          #if CLIENT
+            if fragment.id >= 0 {
+              out.append(fragment)
+              continue
+            }
+          #endif
+          var j = fragment.children.count - 1
+          while j >= 0 {
+            stack.append(fragment.children[j])
+            j -= 1
+          }
+        } else {
+          out.append(current)
+        }
+      }
+      return out
+    }
+
+    private static func firstEffectiveNode(_ node: Node) -> Node? {
+      guard let fragment = node as? DocumentFragment else { return node }
+      #if CLIENT
+        if fragment.id >= 0 { return fragment }
+      #endif
+      var stack: [Node] = []
+      var i = fragment.children.count - 1
+      while i >= 0 {
+        stack.append(fragment.children[i])
+        i -= 1
+      }
+      while let current = stack.popLast() {
+        if let nested = current as? DocumentFragment {
+          #if CLIENT
+            if nested.id >= 0 { return nested }
+          #endif
+          var j = nested.children.count - 1
+          while j >= 0 {
+            stack.append(nested.children[j])
+            j -= 1
+          }
+        } else {
+          return current
+        }
+      }
+      return nil
+    }
+
+    private static func lastEffectiveNode(_ node: Node) -> Node? {
+      guard let fragment = node as? DocumentFragment else { return node }
+      #if CLIENT
+        if fragment.id >= 0 { return fragment }
+      #endif
+      var stack: [Node] = fragment.children
+      while let current = stack.popLast() {
+        if let nested = current as? DocumentFragment {
+          #if CLIENT
+            if nested.id >= 0 { return nested }
+          #endif
+          stack.append(contentsOf: nested.children)
+        } else {
+          return current
+        }
+      }
+      return nil
+    }
 
     /// Whether the first emitted byte of `nodes` is LF (`\n`) or CR (`\r`).
     /// Used to preserve a leading newline in `<textarea>` and `<pre>` across HTML5 parsing.
@@ -350,8 +506,9 @@ extension DOM {
           return self
         }
       #endif
-      attributes.removeAll { stringEquals($0.0, key) }
-      attributes.append((key, value))
+      let normalizedKey = normalizedAttributeName(key)
+      attributes.removeAll { stringEquals(normalizedAttributeName($0.0), normalizedKey) }
+      attributes.append((normalizedKey, value))
       return self
     }
 
@@ -363,13 +520,18 @@ extension DOM {
           return self
         }
       #endif
-      attributes.removeAll { stringEquals($0.0, key) }
+      let normalizedKey = normalizedAttributeName(key)
+      attributes.removeAll { stringEquals(normalizedAttributeName($0.0), normalizedKey) }
       return self
     }
 
     @discardableResult
     open func addingBooleanAttribute(_ key: String, _ value: Bool) -> Self {
-      value ? addingAttribute(key, key) : removingAttribute(key)
+      let normalizedKey = normalizedAttributeName(key)
+      if case .html = ns, stringEquals(normalizedKey, "translate") {
+        return addingAttribute("translate", value ? "yes" : "no")
+      }
+      return value ? addingAttribute(normalizedKey, normalizedKey) : removingAttribute(normalizedKey)
     }
 
     #if CLIENT
@@ -383,6 +545,7 @@ extension DOM {
             defer { buffer.deallocate() }
             let len = element_getInnerHTML(id, buffer, Int32(capacity))
             if len < -1 {
+              guard len > Int32.min else { return "" }
               let needed = Int(-len)
               if needed <= capacity { return "" }
               capacity = needed
@@ -421,7 +584,38 @@ extension DOM {
         }
       }
 
+      internal static func readNodeTextContent(id: Int32) -> String {
+        guard id >= 0 else { return "" }
+        var capacity = 1024
+        while true {
+          var buffer = [UInt8](repeating: 0, count: capacity + 1)
+          let len = dom_getTextContent(id, &buffer, Int32(capacity))
+          if len >= 0 {
+            return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+          }
+          guard len < -1, len > Int32.min else { return "" }
+          let needed = Int(-len) - 1 + 16
+          guard needed > capacity else { return "" }
+          capacity = needed
+        }
+      }
+
+      internal static func appendLiveFragmentHTML(id: Int32, to out: inout [UInt8]) {
+        guard id >= 0 else { return }
+        let walker = dom_createTreeWalker(id, -1)
+        guard walker >= 0 else { return }
+        defer { dom_objectRelease(walker) }
+        var childID = dom_treeWalkerFirstChild(walker)
+        while childID >= 0 {
+          if let child = DOM.Node.bridged(id: childID) {
+            appendRenderedHTML(child, to: &out)
+          }
+          childID = dom_treeWalkerNextSibling(walker)
+        }
+      }
+
       public var outerHTML: String {
+        guard id >= 0 else { return "" }
         var capacity = 1024 * 16
         while true {
           let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity + 1)
@@ -434,7 +628,7 @@ extension DOM {
             return result
           }
           buffer.deallocate()
-          guard len < -1 else { return "" }
+          guard len < -1, len > Int32.min else { return "" }
           let needed = Int(-len) - 1 + 16
           guard needed > capacity else { return "" }
           capacity = needed
@@ -443,6 +637,7 @@ extension DOM {
 
       @discardableResult
       open func setAttribute(_ name: String, _ value: String) -> Self {
+        if id < 0 { return addingAttribute(name, value) }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
         nameBuffer.withUnsafeBufferPointer { nameBufPtr in
@@ -479,7 +674,12 @@ extension DOM {
 
       @discardableResult
       public func setAttribute(_ name: HTMLAttributeName, _ value: Bool) -> Self {
-        if name.isBooleanAttribute {
+        if case .translate = name {
+          let text = value ? "yes" : "no"
+          if id < 0 { return addingAttribute("translate", text) }
+          return setAttribute("translate", text)
+        }
+        if HTMLAttributeName.isHTMLBooleanAttribute(name.rawValue) {
           if id < 0 { return addingBooleanAttribute(name.rawValue, value) }
           if value {
             return setAttribute(name.rawValue, "")
@@ -495,8 +695,21 @@ extension DOM {
 
       @discardableResult
       open func setAttribute(_ name: String, _ value: Bool) -> Self {
-        if HTMLAttributeName.isHTMLBooleanAttribute(name) {
-          if id < 0 { return addingBooleanAttribute(name, value) }
+        if id < 0 {
+          let normalized = normalizedAttributeName(name)
+          if case .html = ns, stringEquals(normalized, "translate") {
+            return addingAttribute("translate", value ? "yes" : "no")
+          }
+          if case .html = ns, HTMLAttributeName.isHTMLBooleanAttribute(normalized) {
+            return addingBooleanAttribute(normalized, value)
+          }
+          return addingAttribute(normalized, value ? "true" : "false")
+        }
+        let lowered = Self.asciiLowercased(name)
+        if stringEquals(lowered, "translate") {
+          return setAttribute("translate", value ? "yes" : "no")
+        }
+        if HTMLAttributeName.isHTMLBooleanAttribute(lowered) {
           if value {
             return setAttribute(name, "")
           } else {
@@ -504,9 +717,7 @@ extension DOM {
             return self
           }
         }
-        let text = value ? "true" : "false"
-        if id < 0 { return addingAttribute(name, text) }
-        return setAttribute(name, text)
+        return setAttribute(name, value ? "true" : "false")
       }
 
       public func contains(_ other: Element) -> Bool {
@@ -594,6 +805,17 @@ extension DOM {
       }
 
       public func getAttribute(_ name: String) -> String? {
+        if id < 0 {
+          let normalized = normalizedAttributeName(name)
+          var index = attributes.count - 1
+          while index >= 0 {
+            if stringEquals(normalizedAttributeName(attributes[index].0), normalized) {
+              return attributes[index].1
+            }
+            index -= 1
+          }
+          return nil
+        }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
         return nameBuffer.withUnsafeBufferPointer { nameBufPtr in
@@ -605,6 +827,7 @@ extension DOM {
             var len = element_getAttribute(id, pointer, nameLen, currentBuffer, Int32(initialSize))
             if len < -1 {
               currentBuffer.deallocate()
+              guard len > Int32.min else { return nil }
               let neededSize = Int(-len) + 16
               currentBuffer = UnsafeMutablePointer<Int8>.allocate(capacity: neededSize)
               len = element_getAttribute(id, pointer, nameLen, currentBuffer, Int32(neededSize))
@@ -632,6 +855,10 @@ extension DOM {
       }
 
       public func hasAttribute(_ name: String) -> Bool {
+        if id < 0 {
+          let normalized = normalizedAttributeName(name)
+          return attributes.contains { stringEquals(normalizedAttributeName($0.0), normalized) }
+        }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
         return nameBuffer.withUnsafeBufferPointer { nameBufPtr in
@@ -647,6 +874,10 @@ extension DOM {
       }
 
       public func removeAttribute(_ name: String) {
+        if id < 0 {
+          _ = removingAttribute(name)
+          return
+        }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
         nameBuffer.withUnsafeBufferPointer { nameBufPtr in
@@ -695,6 +926,23 @@ extension DOM {
   func element_getOuterHTML(
     _ elementID: Int32, _ buffer: UnsafeMutablePointer<Int8>, _ bufferLen: Int32
   ) -> Int32
+
+  @_extern(wasm, module: "env", name: "element_getTextContent")
+  func dom_getTextContent(
+    _ nodeID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
+  ) -> Int32
+
+  @_extern(wasm, module: "env", name: "document_createTreeWalker")
+  func dom_createTreeWalker(_ rootID: Int32, _ whatToShow: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "treeWalker_firstChild")
+  func dom_treeWalkerFirstChild(_ handle: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "treeWalker_nextSibling")
+  func dom_treeWalkerNextSibling(_ handle: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "domObject_release")
+  func dom_objectRelease(_ handle: Int32)
 
   @_extern(wasm, module: "env", name: "element_insertAdjacentHTML")
   func element_insertAdjacentHTML(
@@ -829,7 +1077,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
 
 #if !SERVER
   private func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
-    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && byte == 34) {
+    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && (byte == 34 || byte == 13)) {
       return true
     }
     return false
@@ -846,6 +1094,8 @@ public func escapeHTMLTextContent(_ value: String) -> String {
         out.append(38); out.append(103); out.append(116); out.append(59)  // &gt;
       } else if quotes && byte == 34 {
         out.append(38); out.append(113); out.append(117); out.append(111); out.append(116); out.append(59)  // &quot;
+      } else if quotes && byte == 13 {
+        out.append(38); out.append(35); out.append(49); out.append(51); out.append(59)  // &#13;
       } else {
         out.append(byte)
       }
@@ -893,16 +1143,22 @@ public func escapeHTMLTextContent(_ value: String) -> String {
         out.append(62)  // '>'
       case .node(let node, let parentPacked, let parentPreserve):
         if let text = node as? DOM.Text {
-          if text.isRaw {
+          if text.id >= 0 {
+            appendEscapedHTMLBytes(DOM.Element.readNodeTextContent(id: text.id), quotes: false, to: &out)
+          } else if text.isRaw {
             out.append(contentsOf: text.content.utf8)
           } else {
             appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
           }
         } else if let element = node as? DOM.Element {
-          let effectiveTag = DOM.Element.effectiveTag(of: element)
+          if element.id >= 0 {
+            out.append(contentsOf: element.outerHTML.utf8)
+            continue
+          }
+          let effectiveTag = element.tag
           out.append(60)  // '<'
           out.append(contentsOf: effectiveTag.utf8)
-          for attr in element.attributes {
+          for attr in DOM.Element.normalizedAttributes(element.attributes, ns: element.ns) {
             out.append(32)  // ' '
             out.append(contentsOf: attr.0.utf8)
             out.append(61)  // '='
@@ -915,7 +1171,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
             out.append(62)  // '>'
           } else {
             out.append(62)  // '>'
-            let children = element.children
+            let children = DOM.Element.flattenFragments(element.children)
             let preservesLeadingNewline =
               stringEquals(effectiveTag, "textarea") || stringEquals(effectiveTag, "pre")
             if preservesLeadingNewline && DOM.Element.startsWithNewline(children) {
@@ -927,7 +1183,9 @@ public func escapeHTMLTextContent(_ value: String) -> String {
               out.append(contentsOf: effectiveTag.utf8)
               out.append(62)  // '>'
             } else if children.count == 1, let text = children[0] as? DOM.Text {
-              if text.isRaw {
+              if text.id >= 0 {
+                appendEscapedHTMLBytes(DOM.Element.readNodeTextContent(id: text.id), quotes: false, to: &out)
+              } else if text.isRaw {
                 out.append(contentsOf: text.content.utf8)
               } else {
                 appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
@@ -945,8 +1203,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
               var i = children.count - 1
               while i >= 0 {
                 let child = children[i]
-                let childPacked = (child is DOM.DocumentFragment) ? isPacked : preserves
-                stack.append(.node(child, packed: childPacked, preserveWhitespace: preserves))
+                stack.append(.node(child, packed: preserves, preserveWhitespace: preserves))
                 if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
                   stack.append(.space)
                 }
@@ -955,18 +1212,26 @@ public func escapeHTMLTextContent(_ value: String) -> String {
             }
           }
         } else if let fragment = node as? DOM.DocumentFragment {
-          let children = fragment.children
-          let isPacked = parentPacked || parentPreserve
-          var i = children.count - 1
-          while i >= 0 {
-            let child = children[i]
-            let childPacked = (child is DOM.DocumentFragment) ? isPacked : parentPreserve
-            stack.append(.node(child, packed: childPacked, preserveWhitespace: parentPreserve))
-            if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
-              stack.append(.space)
+          if fragment.id >= 0 {
+            DOM.Element.appendLiveFragmentHTML(id: fragment.id, to: &out)
+          } else {
+            let children = DOM.Element.flattenFragments(fragment.children)
+            let isPacked = parentPacked || parentPreserve
+            var i = children.count - 1
+            while i >= 0 {
+              let child = children[i]
+              stack.append(.node(child, packed: parentPreserve, preserveWhitespace: parentPreserve))
+              if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
+                stack.append(.space)
+              }
+              i -= 1
             }
-            i -= 1
           }
+        } else if let comment = node as? DOM.Comment, comment.id >= 0 {
+          let content = DOM.Element.readNodeTextContent(id: comment.id)
+          out.append(contentsOf: [60, 33, 45, 45])  // <!--
+          out.append(contentsOf: content.utf8)
+          out.append(contentsOf: [45, 45, 62])  // -->
         } else {
           let rendered = node.render(indent: 0)
           out.append(contentsOf: rendered.utf8)
@@ -982,7 +1247,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
   /// copying the text four times. Text with none of them is appended as is.
   public func appendEscapedHTML(_ value: String, quotes: Bool, to out: inout String) {
     var clean = true
-    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && byte == 34) {
+    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && (byte == 34 || byte == 13)) {
       clean = false
       break
     }
@@ -998,6 +1263,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
       case 60: bytes.append(contentsOf: [38, 108, 116, 59])  // &lt;
       case 62: bytes.append(contentsOf: [38, 103, 116, 59])  // &gt;
       case 34 where quotes: bytes.append(contentsOf: [38, 113, 117, 111, 116, 59])  // &quot;
+      case 13 where quotes: bytes.append(contentsOf: [38, 35, 49, 51, 59])  // &#13;
       default: bytes.append(byte)
       }
     }

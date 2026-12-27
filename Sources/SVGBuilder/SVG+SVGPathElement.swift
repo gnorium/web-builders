@@ -6,7 +6,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGPathElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGPathElement: SVGElement, SVGGraphicsElementBuildable {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("path", children: content())
     }

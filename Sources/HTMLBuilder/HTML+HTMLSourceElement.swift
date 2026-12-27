@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLSourceElement: HTMLElement, @unchecked Sendable {
+  public class HTMLSourceElement: HTMLElement {
     public init() {
       super.init("source", selfClosing: true)
     }

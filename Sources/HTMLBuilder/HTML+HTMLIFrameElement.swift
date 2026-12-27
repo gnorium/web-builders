@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLIFrameElement: HTMLElement, @unchecked Sendable {
+  public class HTMLIFrameElement: HTMLElement {
     public init() {
       super.init("iframe")
     }

@@ -4,8 +4,8 @@ import EmbeddedSwiftUtilities
 #endif
 
 /// Global CSSContent accumulator - collects all non-inlineable styles during rendering.
-/// Deduplicates identical CSS blocks (pseudo-classes, media queries, etc.) to avoid bloat
-/// when many elements share the same class and pseudo-class styles.
+/// Deduplicates exact UTF-8 byte-identical blocks in first-seen order without
+/// collapsing distinct Unicode byte sequences or inflating component stylesheets.
 ///
 /// On the server every response renders into its own collector, bound to the
 /// request's task by `withRequestCollector`. One process-wide instance shared by
@@ -17,7 +17,36 @@ import EmbeddedSwiftUtilities
 public final class HTMLGlobalStyle: @unchecked Sendable {
   private static let global = HTMLGlobalStyle()
 
+  private struct BlockBucket {
+    var blocks: [String] = []
+    var seen: Set<[UInt8]> = []
+
+    var isEmpty: Bool { blocks.isEmpty }
+
+    mutating func append(_ block: String) {
+      if seen.insert(Array(block.utf8)).inserted {
+        blocks.append(block)
+      }
+    }
+
+    mutating func appendAll(_ incoming: [String]) {
+      for block in incoming {
+        append(block)
+      }
+    }
+
+    mutating func clear() {
+      blocks = []
+      seen = []
+    }
+  }
+
   #if SERVER
+    private struct OwnerEntry {
+      let key: [UInt8]
+      let name: String
+    }
+
     @TaskLocal private static var requestCollector: HTMLGlobalStyle?
 
     public static var shared: HTMLGlobalStyle { requestCollector ?? global }
@@ -27,8 +56,6 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     ///
     /// `ownersOnly`: a response links its stylesheets and never inlines
     /// them, so it needs only which owners its render registered, in order.
-    /// Rendering every element's rules to text and deduplicating them was a
-    /// large share of a page's render, thrown away after.
     public static func withRequestCollector<T>(
       ownersOnly: Bool = false, _ body: () async throws -> T
     ) async rethrows -> T {
@@ -42,9 +69,8 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     /// its non-empty CSS would.
     public func registerOwner(_ styleSheet: String) {
       synchronized {
-        if ownersWithRules.insert(styleSheet).inserted, !styleSheetOwners.contains(styleSheet) {
-          styleSheetOwners.append(styleSheet)
-        }
+        let key = ensureOwnerRegistered(styleSheet)
+        ownersWithRules.insert(key)
       }
     }
 
@@ -73,26 +99,49 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     return body()
   }
 
-  private var blocks: [String] = []
+  private var defaultBucket = BlockBucket()
 
-  // StyleSheet ownership is a server-rendering concern. Keeping its String
-  // dictionary out of the Embedded Swift client is essential: Swift's native
-  // String hashing/equality brings in Unicode normalization tables that the
-  // minimal WASI runtime intentionally does not ship.
+  // StyleSheet ownership is a server-rendering concern. Keeping its UTF-8 keyed
+  // dictionaries out of the Embedded Swift client avoids pulling unnecessary
+  // server-only metadata into the minimal WASI runtime.
   #if SERVER
-  private var styleSheetBlocks: [String: [String]] = [:]
-  private var styleSheetOwners: [String] = []
-  /// The blocks each destination already holds ("" for `blocks`), so a
-  /// duplicate is found by hash. Scanning the array compared every new block
-  /// with every kept one: about half of the StyleSheetEmitter's 23s run.
-  private var seen: [String: Set<String>] = [:]
-  private var ownersOnly = false
-  /// The owners registered with rules, for an owners-only collector.
-  private var ownersWithRules: Set<String> = []
+    private var styleSheetBlocks: [[UInt8]: BlockBucket] = [:]
+    private var styleSheetOwners: [OwnerEntry] = []
+    private var styleSheetOwnerSet: Set<[UInt8]> = []
+    private var ownersOnly = false
+    /// Exact UTF-8 keys of owners registered with rules.
+    private var ownersWithRules: Set<[UInt8]> = []
 
-  private init(ownersOnly: Bool) {
-    self.ownersOnly = ownersOnly
-  }
+    private init(ownersOnly: Bool) {
+      self.ownersOnly = ownersOnly
+    }
+
+    private func ensureOwnerRegistered(_ owner: String) -> [UInt8] {
+      let key = Array(owner.utf8)
+      if styleSheetOwnerSet.insert(key).inserted {
+        styleSheetOwners.append(OwnerEntry(key: key, name: owner))
+      }
+      return key
+    }
+
+    private func clearStyleSheets() {
+      styleSheetBlocks = [:]
+      styleSheetOwners = []
+      styleSheetOwnerSet = []
+      ownersWithRules = []
+    }
+
+    private func collectedStyleSheetsLocked() -> [(owner: String, css: String)] {
+      if ownersOnly {
+        return styleSheetOwners.compactMap { entry in
+          ownersWithRules.contains(entry.key) ? (owner: entry.name, css: "") : nil
+        }
+      }
+      return styleSheetOwners.compactMap { entry -> (owner: String, css: String)? in
+        guard let bucket = styleSheetBlocks[entry.key], !bucket.isEmpty else { return nil }
+        return (entry.name, bucket.blocks.joinedString(separator: "\n\n") + "\n")
+      }
+    }
   #endif
 
   private init() {}
@@ -103,76 +152,67 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     #else
       synchronized {
         if let styleSheet, ownersOnly {
-          if !stringIsEmpty(stringTrim(content)), ownersWithRules.insert(styleSheet).inserted,
-            !styleSheetOwners.contains(styleSheet)
-          {
-            styleSheetOwners.append(styleSheet)
+          if !stringIsEmpty(stringTrim(content)) {
+            let key = ensureOwnerRegistered(styleSheet)
+            ownersWithRules.insert(key)
           }
           return
         }
         if let styleSheet {
-          append(content, to: &styleSheetBlocks[styleSheet, default: []], key: styleSheet)
-          if !styleSheetOwners.contains(styleSheet) {
-            styleSheetOwners.append(styleSheet)
+          let key = ensureOwnerRegistered(styleSheet)
+          var bucket = styleSheetBlocks[key] ?? BlockBucket()
+          append(content, to: &bucket)
+          styleSheetBlocks[key] = bucket
+          if !bucket.isEmpty {
+            ownersWithRules.insert(key)
           }
           return
         }
-        append(content, to: &blocks, key: "")
+        append(content, to: &defaultBucket)
       }
     #endif
   }
 
   #if SERVER
-  /// Appends everything `other` collected as though its renders had run here,
-  /// after this one's: owners new to this collector in `other`'s registration
-  /// order (an owner that collected nothing included, since it holds its
-  /// place), and each owner's blocks in order, those already held dropped.
-  /// Merging per-thread collectors in render order so gives exactly what one
-  /// collector would have held after rendering everything in that order.
-  public func append(_ other: HTMLGlobalStyle) {
-    let (otherBlocks, owners, ownerBlocks) = other.synchronized {
-      (other.blocks, other.styleSheetOwners, other.styleSheetBlocks)
-    }
-    synchronized {
-      for block in otherBlocks where seen["", default: []].insert(block).inserted {
-        blocks.append(block)
+    /// Appends everything `other` collected as though its renders had run here,
+    /// after this one's: owners new to this collector in `other`'s registration
+    /// order (an owner that collected nothing included, since it holds its
+    /// place), and each owner's blocks in first-seen order deduplicated by
+    /// exact UTF-8 bytes.
+    public func append(_ other: HTMLGlobalStyle) {
+      guard other !== self else { return }
+      let (otherBlocks, otherOwners, otherOwnerBlocks, otherOwnersWithRules) = other.synchronized {
+        (other.defaultBucket.blocks, other.styleSheetOwners, other.styleSheetBlocks, other.ownersWithRules)
       }
-      for owner in owners {
-        if styleSheetBlocks[owner] == nil {
-          styleSheetOwners.append(owner)
-          styleSheetBlocks[owner] = []
-        }
-        for block in ownerBlocks[owner] ?? [] where seen[owner, default: []].insert(block).inserted {
-          styleSheetBlocks[owner, default: []].append(block)
+      synchronized {
+        defaultBucket.appendAll(otherBlocks)
+        for entry in otherOwners {
+          if styleSheetOwnerSet.insert(entry.key).inserted {
+            styleSheetOwners.append(entry)
+          }
+          if otherOwnersWithRules.contains(entry.key) {
+            ownersWithRules.insert(entry.key)
+          }
+          if let incoming = otherOwnerBlocks[entry.key], !incoming.isEmpty {
+            if !ownersOnly {
+              var bucket = styleSheetBlocks[entry.key] ?? BlockBucket()
+              bucket.appendAll(incoming.blocks)
+              styleSheetBlocks[entry.key] = bucket
+            }
+            ownersWithRules.insert(entry.key)
+          }
         }
       }
     }
-  }
   #endif
 
-  private func append(_ content: String, to destination: inout [String], key: String) {
+  private func append(_ content: String, to bucket: inout BlockBucket) {
     // Split into top-level CSS blocks at brace depth 0 so `@media` / `@container`
     // blocks containing internal blank lines are never severed mid-block.
     for block in Self.splitTopLevelBlocks(content) {
       let trimmed = stringTrim(block)
       guard !stringIsEmpty(trimmed) else { continue }
-
-      #if SERVER
-        if seen[key, default: []].insert(trimmed).inserted { destination.append(trimmed) }
-      #else
-        // The client can't hash Strings (see styleSheetBlocks), and collects few.
-        var alreadySeen = false
-        for kept in destination {
-          if stringEquals(kept, trimmed) {
-            alreadySeen = true
-            break
-          }
-        }
-
-        if !alreadySeen {
-          destination.append(trimmed)
-        }
-      #endif
+      bucket.append(trimmed)
     }
   }
 
@@ -253,11 +293,8 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
 
   public func getAndReset() -> String {
     synchronized {
-      let result = blocks.joinedString(separator: "\n\n")
-      blocks = []
-      #if SERVER
-      seen[""] = nil
-      #endif
+      let result = defaultBucket.blocks.joinedString(separator: "\n\n")
+      defaultBucket.clear()
       return stringIsEmpty(result) ? result : "\(result)\n"
     }
   }
@@ -268,9 +305,9 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   /// StyleSheetEmitter to collect after the build.
   public func currentStyleSheetOwners() -> [String] {
     #if SERVER
-    return synchronized { styleSheetOwners }
+      return synchronized { styleSheetOwners.map(\.name) }
     #else
-    return []
+      return []
     #endif
   }
 
@@ -280,15 +317,9 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   /// catalog render.
   public func currentStyleSheets() -> [(owner: String, css: String)] {
     #if SERVER
-    return synchronized {
-      if ownersOnly { return styleSheetOwners.map { (owner: $0, css: "") } }
-      return styleSheetOwners.compactMap { owner -> (owner: String, css: String)? in
-        guard let blocks = styleSheetBlocks[owner], !blocks.isEmpty else { return nil }
-        return (owner, blocks.joinedString(separator: "\n\n") + "\n")
-      }
-    }
+      return synchronized { collectedStyleSheetsLocked() }
     #else
-    return []
+      return []
     #endif
   }
 
@@ -297,35 +328,21 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   /// cacheable CSS assets without call sites naming them.
   public func getAndResetStyleSheets() -> [(owner: String, css: String)] {
     #if SERVER
-    return synchronized {
-      if ownersOnly {
-        let result = styleSheetOwners.map { (owner: $0, css: "") }
-        styleSheetOwners = []
-        ownersWithRules = []
+      return synchronized {
+        let result = collectedStyleSheetsLocked()
+        clearStyleSheets()
         return result
       }
-      let result = styleSheetOwners.compactMap { owner -> (owner: String, css: String)? in
-        guard let blocks = styleSheetBlocks[owner], !blocks.isEmpty else { return nil }
-        return (owner, blocks.joinedString(separator: "\n\n") + "\n")
-      }
-      styleSheetBlocks = [:]
-      styleSheetOwners = []
-      seen = seen.filter { $0.key.isEmpty }
-      return result
-    }
     #else
-    return []
+      return []
     #endif
   }
 
   public func reset() {
     synchronized {
-      blocks = []
+      defaultBucket.clear()
       #if SERVER
-      styleSheetBlocks = [:]
-      styleSheetOwners = []
-      ownersWithRules = []
-      seen = [:]
+        clearStyleSheets()
       #endif
     }
   }

@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGPatternElement: SVGElement, @unchecked Sendable {
+  public class SVGPatternElement: SVGElement {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("pattern", children: content())
     }

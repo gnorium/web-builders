@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGLineElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGLineElement: SVGElement, SVGGraphicsElementBuildable {
     public init() { super.init("line") }
     public override init(id: Int32) { super.init(id: id) }
   }

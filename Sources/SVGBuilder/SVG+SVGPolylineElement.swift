@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGPolylineElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGPolylineElement: SVGElement, SVGGraphicsElementBuildable {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("polyline", children: content())
     }

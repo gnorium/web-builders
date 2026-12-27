@@ -8,7 +8,7 @@ extension DOM {
     /// render compact (user, 2026-11-15). The page draws the same either way.
     public nonisolated(unsafe) static var prettyHTML = false
 
-    public class DocumentFragment: Node, @unchecked Sendable {
+    public class DocumentFragment: Node {
       public var children: [Node]
       public init(_ children: [Node]) {
         self.children = children
@@ -31,17 +31,17 @@ extension DOM {
         write(to: &out, indent: indent, packed: packed, preserveWhitespace: packed)
       }
       override func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
+        let flatChildren = Element.flattenFragments(children)
         if packed || preserveWhitespace {
-          for node in children {
-            let childPacked = (node is DocumentFragment) ? true : preserveWhitespace
-            node.write(to: &out, indent: 0, packed: childPacked, preserveWhitespace: preserveWhitespace)
+          for node in flatChildren {
+            node.write(to: &out, indent: 0, packed: preserveWhitespace, preserveWhitespace: preserveWhitespace)
           }
           return
         }
-        for (index, node) in children.enumerated() {
+        for (index, node) in flatChildren.enumerated() {
           node.write(to: &out, indent: indent, packed: false, preserveWhitespace: false)
-          guard index < children.count - 1 else { continue }
-          if DOM.prettyHTML { out.append("\n") } else if Element.spaced(node, children[index + 1]) { out.append(" ") }
+          guard index < flatChildren.count - 1 else { continue }
+          if DOM.prettyHTML { out.append("\n") } else if Element.spaced(node, flatChildren[index + 1]) { out.append(" ") }
         }
       }
       public override var nodeType: HTML.NodeType { .documentFragmentNode }
@@ -49,7 +49,7 @@ extension DOM {
   #endif
 
   #if CLIENT
-    public class DocumentFragment: Node, @unchecked Sendable {
+    public class DocumentFragment: Node {
       public var children: [Node]
       public init(_ children: [Node]) {
         self.children = children

@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEMergeNodeElement: SVGElement, @unchecked Sendable {
+  public class SVGFEMergeNodeElement: SVGElement {
     public init() { super.init("feMergeNode") }
     public override init(id: Int32) { super.init(id: id) }
   }

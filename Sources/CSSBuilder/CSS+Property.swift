@@ -620,23 +620,7 @@ public func border(_ width: CSS.Length, _ style: CSS.Border.LineStyle) -> CSS.Pr
   CSS.Property("border", "\(width.value) \(style.value)")
 }
 
-public func border(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle) -> CSS.Property {
-  CSS.Property("border", "\(width.value) \(style.value)")
-}
-
-public func border(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle) -> CSS.Property {
-  CSS.Property("border", "\(width.value) \(style.value)")
-}
-
 public func border(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border", "\(width.value) \(style.value) \(color.value)") }
-
-public func border(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border", "\(width.value) \(style.value) \(color.value)") }
-
-public func border(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
   -> CSS.Property
 { CSS.Property("border", "\(width.value) \(style.value) \(color.value)") }
 
@@ -649,14 +633,6 @@ public func borderWidth(_ value: Double) -> CSS.Property {
 }
 
 public func borderWidth(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("border-width", value.value)
-}
-
-public func borderWidth(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("border-width", value.value)
-}
-
-public func borderWidth(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("border-width", value.value)
 }
 
@@ -973,18 +949,6 @@ public func letterSpacing(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("letter-spacing", value.value)
 }
 
-public func transform(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("transform", value.value)
-}
-
-public func transform(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("transform", value.value)
-}
-
-public func transform(_ value: CSS.LengthPercentage) -> CSS.Property {
-  CSS.Property("transform", value.value)
-}
-
 public func transformStyle(_ value: CSS.TransformStyle) -> CSS.Property {
   CSS.Property("transform-style", value.rawValue)
 }
@@ -1248,14 +1212,6 @@ public func outline(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color:
   -> CSS.Property
 { CSS.Property("outline", "\(width.value) \(style.value) \(color.value)") }
 
-public func outline(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("outline", "\(width.value) \(style.value) \(color.value)") }
-
-public func outline(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("outline", "\(width.value) \(style.value) \(color.value)") }
-
 public func outline(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color: CSS.Keyword.Transparent)
   -> CSS.Property
 { CSS.Property("outline", "\(width.value) \(style.value) \(color.rawValue)") }
@@ -1265,14 +1221,6 @@ public func outline(_ value: String) -> CSS.Property {
 }
 
 public func outlineWidth(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("outline-width", value.value)
-}
-
-public func outlineWidth(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("outline-width", value.value)
-}
-
-public func outlineWidth(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("outline-width", value.value)
 }
 
@@ -1791,14 +1739,6 @@ public func borderBottom(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ c
   -> CSS.Property
 { CSS.Property("border-bottom", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderBottom(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-bottom", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderBottom(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-bottom", "\(width.value) \(style.value) \(color.value)") }
-
 public func borderBottom(
   _ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color: CSS.Keyword.Transparent
 ) -> CSS.Property {
@@ -1813,14 +1753,6 @@ public func borderTop(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ colo
   -> CSS.Property
 { CSS.Property("border-top", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderTop(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-top", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderTop(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-top", "\(width.value) \(style.value) \(color.value)") }
-
 public func borderRight(_ value: CSS.Keyword.None) -> CSS.Property {
   CSS.Property("border-right", value.rawValue)
 }
@@ -1829,27 +1761,11 @@ public func borderRight(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ co
   -> CSS.Property
 { CSS.Property("border-right", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderRight(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-right", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderRight(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-right", "\(width.value) \(style.value) \(color.value)") }
-
 public func borderLeft(_ value: CSS.Keyword.None) -> CSS.Property {
   CSS.Property("border-left", value.rawValue)
 }
 
 public func borderLeft(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-left", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderLeft(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-left", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderLeft(_ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
   -> CSS.Property
 { CSS.Property("border-left", "\(width.value) \(style.value) \(color.value)") }
 
@@ -2380,11 +2296,51 @@ public func counters(_ name: String, _ delimiter: String) -> CSS.Counters {
 }
 
 public func counterReset(_ name: String) -> CSS.Property {
-  CSS.Property("counter-reset", name)
+  CSS.Property("counter-reset", validateAndEscapeCounterName(name))
+}
+
+public func counterReset(_ counter: CSS.Counter) -> CSS.Property {
+  CSS.Property("counter-reset", counter.name)
+}
+
+public func counterReset(_ value: CSS.Keyword.None) -> CSS.Property {
+  CSS.Property("counter-reset", value.rawValue)
+}
+
+public func counterReset(_ value: CSS.Keyword.Global) -> CSS.Property {
+  CSS.Property("counter-reset", value.rawValue)
 }
 
 public func counterIncrement(_ name: String) -> CSS.Property {
-  CSS.Property("counter-increment", name)
+  CSS.Property("counter-increment", validateAndEscapeCounterName(name))
+}
+
+public func counterIncrement(_ counter: CSS.Counter) -> CSS.Property {
+  CSS.Property("counter-increment", counter.name)
+}
+
+public func counterIncrement(_ value: CSS.Keyword.None) -> CSS.Property {
+  CSS.Property("counter-increment", value.rawValue)
+}
+
+public func counterIncrement(_ value: CSS.Keyword.Global) -> CSS.Property {
+  CSS.Property("counter-increment", value.rawValue)
+}
+
+public func counterSet(_ name: String) -> CSS.Property {
+  CSS.Property("counter-set", validateAndEscapeCounterName(name))
+}
+
+public func counterSet(_ counter: CSS.Counter) -> CSS.Property {
+  CSS.Property("counter-set", counter.name)
+}
+
+public func counterSet(_ value: CSS.Keyword.None) -> CSS.Property {
+  CSS.Property("counter-set", value.rawValue)
+}
+
+public func counterSet(_ value: CSS.Keyword.Global) -> CSS.Property {
+  CSS.Property("counter-set", value.rawValue)
 }
 
 // box-shadow = <spread-shadow>#
@@ -2426,16 +2382,6 @@ public func boxShadow(
 
 public func boxShadow(
   _ shadow1: (CSS.Length, CSS.Length, CSS.Length, CSS.Color), _ shadow2: (CSS.Length, CSS.Length, CSS.Length, CSS.Color)
-) -> CSS.Property {
-  CSS.Property(
-    "box-shadow",
-    "\(shadow1.0.value) \(shadow1.1.value) \(shadow1.2.value) \(shadow1.3.value), \(shadow2.0.value) \(shadow2.1.value) \(shadow2.2.value) \(shadow2.3.value)"
-  )
-}
-
-public func boxShadow(
-  _ shadow1: (CSS.LengthPercentage, CSS.LengthPercentage, CSS.LengthPercentage, CSS.Color),
-  _ shadow2: (CSS.LengthPercentage, CSS.LengthPercentage, CSS.LengthPercentage, CSS.Color)
 ) -> CSS.Property {
   CSS.Property(
     "box-shadow",
@@ -2560,14 +2506,6 @@ public func boxShadow(_ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.L
     ))
 }
 
-// Two-shadow tuple convenience: (offsetX, offsetY, color)
-public func boxShadow(
-  _ s1: (CSS.LengthPercentage, CSS.LengthPercentage, CSS.Color),
-  _ s2: (CSS.LengthPercentage, CSS.LengthPercentage, CSS.Color)
-) -> CSS.Property {
-  CSS.Property("box-shadow", "\(s1.0.value) \(s1.1.value) \(s1.2.value), \(s2.0.value) \(s2.1.value) \(s2.2.value)")
-}
-
 public func boxShadow(_ value: String) -> CSS.Property {
   CSS.Property("box-shadow", value)
 }
@@ -2626,14 +2564,6 @@ public func boxShadow(
 }
 
 public func outlineOffset(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("outline-offset", value.value)
-}
-
-public func outlineOffset(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("outline-offset", value.value)
-}
-
-public func outlineOffset(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("outline-offset", value.value)
 }
 // MARK: - Animation
@@ -3137,6 +3067,18 @@ public func gridTemplateRows(_ values: CSS.LengthPercentage...) -> CSS.Property 
   CSS.Property("grid-template-rows", values.map { $0.value }.joinedString(separator: " "))
 }
 
+public func gridTemplateRows(_ values: CSS.Flex...) -> CSS.Property {
+  CSS.Property("grid-template-rows", values.map { $0.value }.joinedString(separator: " "))
+}
+
+public func gridTemplateRows(_ values: CSS.Grid.TrackSize...) -> CSS.Property {
+  CSS.Property("grid-template-rows", values.map { $0.value }.joinedString(separator: " "))
+}
+
+public func gridTemplateRows(_ values: CSS.Grid.FixedTrackSize...) -> CSS.Property {
+  CSS.Property("grid-template-rows", values.map { $0.value }.joinedString(separator: " "))
+}
+
 public func gridAutoRows(_ value: CSS.Length) -> CSS.Property {
   CSS.Property("grid-auto-rows", value.value)
 }
@@ -3162,6 +3104,18 @@ public func gridTemplateColumns(_ values: CSS.Percentage...) -> CSS.Property {
 }
 
 public func gridTemplateColumns(_ values: CSS.LengthPercentage...) -> CSS.Property {
+  CSS.Property("grid-template-columns", values.map { $0.value }.joinedString(separator: " "))
+}
+
+public func gridTemplateColumns(_ values: CSS.Flex...) -> CSS.Property {
+  CSS.Property("grid-template-columns", values.map { $0.value }.joinedString(separator: " "))
+}
+
+public func gridTemplateColumns(_ values: CSS.Grid.TrackSize...) -> CSS.Property {
+  CSS.Property("grid-template-columns", values.map { $0.value }.joinedString(separator: " "))
+}
+
+public func gridTemplateColumns(_ values: CSS.Grid.FixedTrackSize...) -> CSS.Property {
   CSS.Property("grid-template-columns", values.map { $0.value }.joinedString(separator: " "))
 }
 
@@ -3283,14 +3237,6 @@ public func tabSize(_ value: Int) -> CSS.Property {
 }
 
 public func tabSize(_ value: CSS.Length) -> CSS.Property { CSS.Property("tab-size", value.value) }
-
-public func tabSize(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("tab-size", value.value)
-}
-
-public func tabSize(_ value: CSS.LengthPercentage) -> CSS.Property {
-  CSS.Property("tab-size", value.value)
-}
 
 public func wordBreak(_ value: CSS.WordBreak) -> CSS.Property {
   CSS.Property("word-break", value.rawValue)
@@ -4963,14 +4909,6 @@ public func webkitBoxShadow(
 }
 
 public func webkitBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage, _ s: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property(
-    "-webkit-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value) \(s.value)")
-}
-
-public func webkitBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length, _ blur: CSS.Length
 ) -> CSS.Property {
   CSS.Property(
@@ -4978,22 +4916,9 @@ public func webkitBoxShadow(
 }
 
 public func webkitBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-webkit-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value)")
-}
-
-public func webkitBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length
 ) -> CSS.Property {
   CSS.Property("-webkit-box-shadow", "\(color.value) \(offsetX.value) \(offsetY.value)")
-}
-
-public func webkitBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-webkit-box-shadow", "\(color.value) \(oX.value) \(oY.value)")
 }
 
 public func webkitBoxShadow(_ value: String) -> CSS.Property {
@@ -5040,13 +4965,6 @@ public func mozBoxShadow(
 }
 
 public func mozBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage, _ s: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-moz-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value) \(s.value)")
-}
-
-public func mozBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length, _ blur: CSS.Length
 ) -> CSS.Property {
   CSS.Property(
@@ -5054,22 +4972,9 @@ public func mozBoxShadow(
 }
 
 public func mozBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-moz-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value)")
-}
-
-public func mozBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length
 ) -> CSS.Property {
   CSS.Property("-moz-box-shadow", "\(color.value) \(offsetX.value) \(offsetY.value)")
-}
-
-public func mozBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-moz-box-shadow", "\(color.value) \(oX.value) \(oY.value)")
 }
 
 public func mozBoxShadow(_ value: String) -> CSS.Property {
@@ -5116,13 +5021,6 @@ public func msBoxShadow(
 }
 
 public func msBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage, _ s: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-ms-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value) \(s.value)")
-}
-
-public func msBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length, _ blur: CSS.Length
 ) -> CSS.Property {
   CSS.Property(
@@ -5130,22 +5028,9 @@ public func msBoxShadow(
 }
 
 public func msBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage,
-  _ b: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-ms-box-shadow", "\(color.value) \(oX.value) \(oY.value) \(b.value)")
-}
-
-public func msBoxShadow(
   _ color: CSS.SpreadShadow.BoxShadowColor, _ offsetX: CSS.Length, _ offsetY: CSS.Length
 ) -> CSS.Property {
   CSS.Property("-ms-box-shadow", "\(color.value) \(offsetX.value) \(offsetY.value)")
-}
-
-public func msBoxShadow(
-  _ color: CSS.SpreadShadow.BoxShadowColor, _ oX: CSS.LengthPercentage, _ oY: CSS.LengthPercentage
-) -> CSS.Property {
-  CSS.Property("-ms-box-shadow", "\(color.value) \(oX.value) \(oY.value)")
 }
 
 public func msBoxShadow(_ value: String) -> CSS.Property {
@@ -5949,16 +5834,6 @@ public func borderBlockStart(_ width: CSS.Length, _ style: CSS.Border.LineStyle,
   -> CSS.Property
 { CSS.Property("border-block-start", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderBlockStart(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-block-start", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderBlockStart(
-  _ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color
-) -> CSS.Property {
-  CSS.Property("border-block-start", "\(width.value) \(style.value) \(color.value)")
-}
-
 public func borderBlockStart(_ value: CSS.Keyword.None) -> CSS.Property {
   CSS.Property("border-block-start", value.rawValue)
 }
@@ -5967,22 +5842,8 @@ public func borderBlockEnd(_ width: CSS.Length, _ style: CSS.Border.LineStyle, _
   -> CSS.Property
 { CSS.Property("border-block-end", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderBlockEnd(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-block-end", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderBlockEnd(
-  _ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color
-) -> CSS.Property {
-  CSS.Property("border-block-end", "\(width.value) \(style.value) \(color.value)")
-}
-
 public func borderBlockEnd(
   _ width: CSS.Length, _ style: CSS.Border.LineStyle, _ color: CSS.Keyword.Transparent
-) -> CSS.Property { CSS.Property("border-block-end", "\(width.value) \(style.value) transparent") }
-
-public func borderBlockEnd(
-  _ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Keyword.Transparent
 ) -> CSS.Property { CSS.Property("border-block-end", "\(width.value) \(style.value) transparent") }
 
 public func borderBlockEnd(_ value: CSS.Keyword.None) -> CSS.Property {
@@ -5993,16 +5854,6 @@ public func borderInlineStart(_ width: CSS.Length, _ style: CSS.Border.LineStyle
   -> CSS.Property
 { CSS.Property("border-inline-start", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderInlineStart(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-inline-start", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderInlineStart(
-  _ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color
-) -> CSS.Property {
-  CSS.Property("border-inline-start", "\(width.value) \(style.value) \(color.value)")
-}
-
 public func borderInlineStart(_ value: CSS.Keyword.None) -> CSS.Property {
   CSS.Property("border-inline-start", value.rawValue)
 }
@@ -6011,25 +5862,7 @@ public func borderInlineEnd(_ width: CSS.Length, _ style: CSS.Border.LineStyle, 
   -> CSS.Property
 { CSS.Property("border-inline-end", "\(width.value) \(style.value) \(color.value)") }
 
-public func borderInlineEnd(_ width: CSS.Percentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color)
-  -> CSS.Property
-{ CSS.Property("border-inline-end", "\(width.value) \(style.value) \(color.value)") }
-
-public func borderInlineEnd(
-  _ width: CSS.LengthPercentage, _ style: CSS.Border.LineStyle, _ color: CSS.Color
-) -> CSS.Property {
-  CSS.Property("border-inline-end", "\(width.value) \(style.value) \(color.value)")
-}
-
 public func borderInlineEndWidth(_ value: CSS.Length) -> CSS.Property {
-  CSS.Property("border-inline-end-width", value.value)
-}
-
-public func borderInlineEndWidth(_ value: CSS.Percentage) -> CSS.Property {
-  CSS.Property("border-inline-end-width", value.value)
-}
-
-public func borderInlineEndWidth(_ value: CSS.LengthPercentage) -> CSS.Property {
   CSS.Property("border-inline-end-width", value.value)
 }
 

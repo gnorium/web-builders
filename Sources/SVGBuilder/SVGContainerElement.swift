@@ -5,7 +5,7 @@ import WebTypes
 
 /// SVGContent container elements (switch, foreignObject).
 /// https://www.w3.org/TR/SVG2/struct.html#InterfaceSVGForeignObjectElement
-public class SVGContainerElement: SVG.SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+public class SVGContainerElement: SVG.SVGElement, SVGGraphicsElementBuildable {
   public init(name: String, @SVGBuilder content: () -> [DOM.Node] = { [] }) {
     super.init(name, children: content())
   }

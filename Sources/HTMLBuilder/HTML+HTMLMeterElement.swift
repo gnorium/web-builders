@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLMeterElement: HTMLElement, @unchecked Sendable {
+  public class HTMLMeterElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("meter", inline: true) { content() }
     }

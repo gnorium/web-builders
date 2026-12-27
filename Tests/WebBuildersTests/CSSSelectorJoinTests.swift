@@ -21,7 +21,33 @@ final class CSSSelectorJoinTests: XCTestCase {
     )
   }
 
-  func testJoinSelectorsStillDistributesTopLevelLists() {
-    XCTAssertEqual(CSSOM.joinSelectors(".p, .q", "& .a, & .b"), ".p .a, .p .b, .q .a, .q .b")
+  func testJoinSelectorsUsesIsForTopLevelParentLists() {
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".p, .q", "& .a, & .b"),
+      ":is(.p, .q) .a, :is(.p, .q) .b"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".a, .b", "& + &"),
+      ":is(.a, .b) + :is(.a, .b)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors("#id, .a", "& .x"),
+      ":is(#id, .a) .x"
+    )
+  }
+
+  func testJoinSelectorsIgnoresAmpersandInCommentsStringsAndEscapes() {
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".parent", ".child /* & */"),
+      ".parent .child /* & */"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".parent", "\\&foo"),
+      ".parent \\&foo"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".parent", "[data-x=\"a&b\"]"),
+      ".parent[data-x=\"a&b\"]"
+    )
   }
 }

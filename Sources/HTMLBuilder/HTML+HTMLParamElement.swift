@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLParamElement: HTMLElement, @unchecked Sendable {
+  public class HTMLParamElement: HTMLElement {
     public init() {
       super.init("param", selfClosing: true)
     }

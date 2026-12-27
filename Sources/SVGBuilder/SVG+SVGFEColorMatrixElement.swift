@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEColorMatrixElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFEColorMatrixElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init() { super.init("feColorMatrix") }
     public override init(id: Int32) { super.init(id: id) }
   }

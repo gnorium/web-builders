@@ -11,6 +11,145 @@ public protocol HTMLElementBuildable {
   func removingAttribute(_ key: String) -> Self
 }
 
+private func isHTMLASCIIWhitespace(_ byte: UInt8) -> Bool {
+  byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D || byte == 0x20
+}
+
+private func htmlASCIILowercased(_ value: String) -> String {
+  var hasUpper = false
+  for byte in value.utf8 where byte >= 0x41 && byte <= 0x5A {
+    hasUpper = true
+    break
+  }
+  if !hasUpper { return value }
+  var bytes: [UInt8] = []
+  bytes.reserveCapacity(value.utf8.count)
+  for byte in value.utf8 {
+    bytes.append((byte >= 0x41 && byte <= 0x5A) ? (byte + 0x20) : byte)
+  }
+  return String(decoding: bytes, as: UTF8.self)
+}
+
+private func htmlAttributeValue(_ name: String, in attributes: [(String, String)]) -> String? {
+  let target = htmlASCIILowercased(name)
+  var index = attributes.count - 1
+  while index >= 0 {
+    if stringEquals(htmlASCIILowercased(attributes[index].0), target) {
+      return attributes[index].1
+    }
+    index -= 1
+  }
+  return nil
+}
+
+private func firstHTMLClassToken(_ className: String) -> String? {
+  let bytes = Array(className.utf8)
+  var start = 0
+  while start < bytes.count && isHTMLASCIIWhitespace(bytes[start]) {
+    start += 1
+  }
+  guard start < bytes.count else { return nil }
+  var end = start
+  while end < bytes.count && !isHTMLASCIIWhitespace(bytes[end]) {
+    end += 1
+  }
+  return String(decoding: bytes[start..<end], as: UTF8.self)
+}
+
+private func escapeCSSClassIdentifier(_ str: String) -> String {
+  let bytes = Array(str.utf8)
+  guard !bytes.isEmpty else { return "" }
+  @inline(__always)
+  func hexDigit(_ nibble: UInt8) -> UInt8 {
+    nibble < 10 ? (0x30 + nibble) : (0x61 + nibble - 10)
+  }
+  @inline(__always)
+  func appendCodePointEscape(_ byte: UInt8, to buffer: inout [UInt8]) {
+    buffer.append(0x5C)  // '\'
+    let hi = byte >> 4
+    let lo = byte & 0x0F
+    if hi > 0 { buffer.append(hexDigit(hi)) }
+    buffer.append(hexDigit(lo))
+    buffer.append(0x20)
+  }
+  @inline(__always)
+  func isIdentStart(_ byte: UInt8) -> Bool {
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A) || byte == 0x5F || byte >= 0x80
+  }
+  @inline(__always)
+  func isIdentByte(_ byte: UInt8) -> Bool {
+    isIdentStart(byte) || (byte >= 0x30 && byte <= 0x39) || byte == 0x2D
+  }
+
+  var buffer: [UInt8] = []
+  buffer.reserveCapacity(bytes.count)
+  for i in 0..<bytes.count {
+    let byte = bytes[i]
+    if byte == 0x00 {
+      buffer.append(contentsOf: [0x5C, 0x66, 0x66, 0x66, 0x64, 0x20])
+    } else if (byte >= 0x01 && byte <= 0x1F) || byte == 0x7F {
+      appendCodePointEscape(byte, to: &buffer)
+    } else if i == 0 && byte >= 0x30 && byte <= 0x39 {
+      appendCodePointEscape(byte, to: &buffer)
+    } else if i == 1 && bytes[0] == 0x2D && byte >= 0x30 && byte <= 0x39 {
+      appendCodePointEscape(byte, to: &buffer)
+    } else if i == 0 && byte == 0x2D && bytes.count == 1 {
+      buffer.append(0x5C)
+      buffer.append(0x2D)
+    } else if byte == 0x3C {
+      appendCodePointEscape(byte, to: &buffer)
+    } else if isIdentByte(byte) {
+      buffer.append(byte)
+    } else {
+      buffer.append(0x5C)
+      buffer.append(byte)
+    }
+  }
+  return String(decoding: buffer, as: UTF8.self)
+}
+
+private func copyDeclarations(
+  from source: CSSOM.CSSStyleDeclaration,
+  into target: CSSOM.CSSStyleDeclaration
+) {
+  source.forEach { prop, val, pri in
+    target.appendProperty(prop, val, pri)
+  }
+}
+
+private func cloneDeclaration(_ source: CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleDeclaration {
+  let copy = CSSOM.CSSStyleDeclaration()
+  copyDeclarations(from: source, into: copy)
+  return copy
+}
+
+private func extractClasslessSelfRules(
+  _ rule: CSSOM.CSSRule,
+  into inline: CSSOM.CSSStyleDeclaration,
+  globals: inout [CSSOM.CSSRule]
+) {
+  guard let sr = rule as? CSSOM.CSSStyleRule else {
+    globals.append(rule)
+    return
+  }
+  let trimmed = stringTrim(sr.selectorText)
+  if stringContains(trimmed, "&") {
+    let replaced = stringTrim(CSSOM.joinSelectors("", trimmed))
+    if stringIsEmpty(replaced) {
+      copyDeclarations(from: sr.style, into: inline)
+      for nested in sr.nestedRules {
+        extractClasslessSelfRules(nested, into: inline, globals: &globals)
+      }
+      return
+    }
+    globals.append(
+      CSSOM.CSSStyleRule(replaced, style: cloneDeclaration(sr.style), nestedRules: sr.nestedRules)
+    )
+    return
+  }
+  globals.append(rule)
+}
+
 /// Central helper for processing style blocks with prefix support.
 /// Accepts [CSSOM.CSSRule] from @CSSBuilder rule-list context. An empty-selectorText
 /// CSSStyleRule is the sentinel for inline declarations (set by CSSBuilder.buildFinalResult).
@@ -21,25 +160,31 @@ public func processStyleBlock(
   existingStyle: String?,
   styleSheet: String? = nil
 ) -> (inlineStyle: String, didAppendGlobalStyles: Bool) {
-  var inlineDecl: CSSOM.CSSStyleDeclaration? = nil
+  // Always accumulate into a fresh declaration object so reusing a style block
+  // never mutates the caller's CSSStyleDeclaration.
+  let effectiveInlineDecl = CSSOM.CSSStyleDeclaration()
   var styleRules: [CSSOM.CSSRule] = []
 
   for rule in cssItems {
     if let styleRule = rule as? CSSOM.CSSStyleRule, stringIsEmpty(styleRule.selectorText) {
-      inlineDecl = styleRule.style
+      copyDeclarations(from: styleRule.style, into: effectiveInlineDecl)
+      for nested in styleRule.nestedRules {
+        styleRules.append(nested)
+      }
     } else {
       styleRules.append(rule)
     }
   }
 
-  func buildInlineStyle(_ decl: CSSOM.CSSStyleDeclaration?) -> String {
-    guard let decl, decl.length > 0 else { return "" }
-    var newStylePart = ""
+  func buildInlineStyle(_ decl: CSSOM.CSSStyleDeclaration) -> String {
+    guard decl.length > 0 else { return "" }
+    var parts: [String] = []
+    parts.reserveCapacity(decl.length)
     decl.forEach { property, value, priority in
       let important = stringEquals(priority, "important") ? " !important" : ""
-      let line = "\(property): \(value)\(important);"
-      newStylePart = stringIsEmpty(newStylePart) ? line : "\(newStylePart) \(line)"
+      parts.append("\(property): \(value)\(important);")
     }
+    let newStylePart = stringJoin(parts, separator: " ")
     let joined: String
     if let existing = existingStyle {
       let trimmedExisting = stringTrim(existing)
@@ -55,76 +200,40 @@ public func processStyleBlock(
     return stringTrim(joined)
   }
 
-  // 1. On CLIENT, all static component CSS ships in the prebuilt stylesheet
-  //    bundle (`all.css`) and global rule blocks are never drained—return only
-  //    inline declarations immediately.
-  #if CLIENT
-    return (buildInlineStyle(inlineDecl), false)
-  #else
-    if styleRules.count == 0 {
-      return (buildInlineStyle(inlineDecl), false)
-    }
-
-    // 2. Build selector prefix from class name
-  let classParts = stringSplit(className, separator: " ")
+  // 1. Build selector prefix from the first HTML ASCII-whitespace-separated class token.
   var selectorPrefix = ""
-  if prefix && !stringIsEmpty(className) {
+  if prefix, let firstClass = firstHTMLClassToken(className) {
     // The first class is the component's stable scope. Additional classes are
     // page/layout hooks, not part of its base-style identity; including them
     // would duplicate identical CSS and defeat cacheable owner stylesheets.
-    selectorPrefix = classParts.isEmpty ? "" : ".\(classParts[0])"
+    selectorPrefix = ".\(escapeCSSClassIdentifier(firstClass))"
   }
 
-  // 3b. For classless roots, selector("&") has no prefix to expand against.
-  // Treat it as inline style, not an invalid "&" rule. This fixes every
-  // root element that uses selector("&") without a .class (e.g. LayoutView
-  // footer wrapper) by promoting its declarations to inline and keeping
-  // nested descendants as global rules.
-  var effectiveInlineDecl: CSSOM.CSSStyleDeclaration? = inlineDecl
-  var filteredRules: [CSSOM.CSSRule] = []
-  for rule in styleRules {
-    if let sr = rule as? CSSOM.CSSStyleRule {
-      let trimmed = stringTrim(sr.selectorText)
-      if stringIsEmpty(selectorPrefix) && stringContains(trimmed, "&") {
-        let replaced = stringTrim(CSSOM.joinSelectors("", trimmed))
-        if stringIsEmpty(replaced) {
-          if effectiveInlineDecl == nil { effectiveInlineDecl = CSSOM.CSSStyleDeclaration() }
-          sr.style.forEach { prop, val, pri in
-            effectiveInlineDecl?.appendProperty(prop, val, pri)
-          }
-          for nested in sr.nestedRules {
-            if let nestedSR = nested as? CSSOM.CSSStyleRule {
-              let nTrimmed = stringTrim(nestedSR.selectorText)
-              let nReplaced = stringContains(nTrimmed, "&")
-                ? stringTrim(CSSOM.joinSelectors("", nTrimmed))
-                : nTrimmed
-              if stringIsEmpty(nReplaced) {
-                nestedSR.style.forEach { prop, val, pri in
-                  effectiveInlineDecl?.appendProperty(prop, val, pri)
-                }
-                for deep in nestedSR.nestedRules { filteredRules.append(deep) }
-              } else {
-                filteredRules.append(CSSOM.CSSStyleRule(nReplaced, style: nestedSR.style, nestedRules: nestedSR.nestedRules))
-              }
-            } else {
-              filteredRules.append(nested)
-            }
-          }
-          continue
-        } else {
-          filteredRules.append(CSSOM.CSSStyleRule(replaced, style: sr.style, nestedRules: sr.nestedRules))
-          continue
-        }
-      }
+  // 2. For classless roots, selector("&") has no prefix to expand against.
+  // Resolve self-rules into inline declarations recursively BEFORE discarding
+  // stylesheet-only rules on CLIENT so classless `&` rules behave identically
+  // across server and client without mutating caller rule objects.
+  if stringIsEmpty(selectorPrefix) && !styleRules.isEmpty {
+    var filteredRules: [CSSOM.CSSRule] = []
+    filteredRules.reserveCapacity(styleRules.count)
+    for rule in styleRules {
+      extractClasslessSelfRules(rule, into: effectiveInlineDecl, globals: &filteredRules)
     }
-    filteredRules.append(rule)
+    styleRules = filteredRules
   }
-  inlineDecl = effectiveInlineDecl
-  styleRules = filteredRules
 
-  // Build inline style string AFTER Step 3b so classless selector("&")
-  // promotions are included (guarantees specificity 1000 & 100% layout accuracy).
-  let inlineStyle = buildInlineStyle(inlineDecl)
+  // Build inline style string AFTER classless selector("&") promotion.
+  let inlineStyle = buildInlineStyle(effectiveInlineDecl)
+
+  // 3. On CLIENT, static component CSS ships in the prebuilt stylesheet bundle
+  //    (`all.css`) and global rule blocks are never drained—return only the
+  //    resolved inline declarations.
+  #if CLIENT
+    return (inlineStyle, false)
+  #else
+    if styleRules.isEmpty {
+      return (inlineStyle, false)
+    }
 
   #if SERVER
     // A response that only links its stylesheets needs to know whether this
@@ -138,52 +247,32 @@ public func processStyleBlock(
   #endif
 
   // 4. Render rules, substituting empty-selector CSSStyleRule sentinels with selectorPrefix
-  // at any nesting depth (e.g. inside @media rules).
+  // at any nesting depth (e.g. inside @media rules) without mutating caller declarations.
+  // Delegating to CSSOM.CSSRule.applyingPrefix preserves interleaved declaration and
+  // nested-rule positions without duplicating declarations.
   func applyPrefix(_ rule: CSSOM.CSSRule, currentPrefix: String) -> CSSOM.CSSRule {
     if stringIsEmpty(currentPrefix) { return rule }
-    if let styleRule = rule as? CSSOM.CSSStyleRule {
-      let sel: String
-      if stringIsEmpty(styleRule.selectorText) {
-        sel = currentPrefix
-      } else {
-        sel = CSSOM.joinSelectors(currentPrefix, styleRule.selectorText)
-      }
-      let inner = styleRule.nestedRules.map { applyPrefix($0, currentPrefix: sel) }
-      return CSSOM.CSSStyleRule(sel, style: styleRule.style, nestedRules: inner, isPrefixed: true)
-    }
-    if let mediaRule = rule as? CSSOM.CSSMediaRule {
-      let inner = mediaRule.cssRules.items.map { applyPrefix($0, currentPrefix: currentPrefix) }
-      return CSSOM.CSSMediaRule(mediaRule.conditionText, rules: inner)
-    }
-    // Before the grouping rule it is: kept as one, it would lose its
-    // condition.
-    if let containerRule = rule as? CSSOM.CSSContainerRule {
-      let inner = containerRule.cssRules.items.map { applyPrefix($0, currentPrefix: currentPrefix) }
-      return CSSOM.CSSContainerRule(containerRule.conditionText, rules: inner)
-    }
-    if let groupRule = rule as? CSSOM.CSSGroupingRule {
-      let inner = groupRule.cssRules.items.map { applyPrefix($0, currentPrefix: currentPrefix) }
-      let newGroup = CSSOM.CSSGroupingRule()
-      for r in inner { newGroup.cssRules.append(r) }
-      return newGroup
-    }
-    return rule
+    return rule.applyingPrefix(currentPrefix)
   }
 
-  var styleContent = ""
+  var styleBuffer = StringBuffer()
+  var hasStyleContent = false
   for rule in styleRules {
     let text = applyPrefix(rule, currentPrefix: selectorPrefix).cssText
     if !stringIsEmpty(text) {
-      styleContent = "\(styleContent)\(text)\n\n"
+      styleBuffer.append(text)
+      styleBuffer.append("\n\n")
+      hasStyleContent = true
     }
   }
+  let styleContent = hasStyleContent ? styleBuffer.build() : ""
 
   // 5. Append to global styles
-  if !stringIsEmpty(styleContent) {
+  if hasStyleContent {
     HTMLGlobalStyle.shared.append(styleContent, styleSheet: styleSheet)
   }
 
-  return (inlineStyle, !stringIsEmpty(styleContent))
+  return (inlineStyle, hasStyleContent)
   #endif
 }
 
@@ -263,7 +352,7 @@ extension HTMLElementBuildable {
       } else {
         let (inline, _) = processStyleBlock(
           cssItems: rules(), prefix: true,
-          className: attributes.first(where: { $0.0 == "class" })?.1 ?? "",
+          className: htmlAttributeValue("class", in: attributes) ?? "",
           existingStyle: nil, styleSheet: owner)
         precondition(inline.isEmpty, "Use .style for inline declarations in \(sourceFileID)")
       }
@@ -280,8 +369,8 @@ extension HTMLElementBuildable {
     let (inlineStyle, _) = processStyleBlock(
       cssItems: cssItems,
       prefix: prefix,
-      className: attributes.first(where: { stringEquals($0.0, "class") })?.1 ?? "",
-      existingStyle: attributes.first(where: { stringEquals($0.0, "style") })?.1,
+      className: htmlAttributeValue("class", in: attributes) ?? "",
+      existingStyle: htmlAttributeValue("style", in: attributes),
       styleSheet: inferredStyleSheetOwner(from: sourceFileID)
     )
     return stringIsEmpty(inlineStyle) ? self : addingAttribute("style", inlineStyle)
@@ -494,7 +583,10 @@ extension HTMLElementBuildable {
 
   // Boolean attributes
   public func addingBooleanAttribute(_ key: String, _ value: Bool) -> Self {
-    value ? addingAttribute(key, key) : removingAttribute(key)
+    if stringEquals(htmlASCIILowercased(key), "translate") {
+      return addingAttribute("translate", value ? "yes" : "no")
+    }
+    return value ? addingAttribute(key, key) : removingAttribute(key)
   }
 
   public func hidden(_ value: Bool = true) -> Self {
@@ -515,11 +607,18 @@ extension HTMLElementBuildable {
     addingAttribute("translate", value.rawValue)
   }
 
+  public func translate(_ value: Bool) -> Self {
+    addingAttribute("translate", value ? "yes" : "no")
+  }
+
   public func setAttribute(_ name: String, _ value: String) -> Self {
     addingAttribute(name, value)
   }
 
   public func setAttribute(_ name: String, _ value: Bool) -> Self {
+    if stringEquals(htmlASCIILowercased(name), "translate") {
+      return addingAttribute("translate", value ? "yes" : "no")
+    }
     if HTMLAttributeName.isHTMLBooleanAttribute(name) {
       return addingBooleanAttribute(name, value)
     }

@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGFEGaussianBlurElement: SVGElement, SVGFilterPrimitiveStandardAttributes, @unchecked Sendable {
+  public class SVGFEGaussianBlurElement: SVGElement, SVGFilterPrimitiveStandardAttributes {
     public init() { super.init("feGaussianBlur") }
     public override init(id: Int32) { super.init(id: id) }
   }

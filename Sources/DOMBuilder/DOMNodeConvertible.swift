@@ -2,7 +2,7 @@ import WebTypes
 
 /// A generic handshake protocol that allows specialized elements (HTML, SVG)
 /// to be flattened into a unified Node representation.
-public protocol DOMNodeConvertible: Sendable {
+public protocol DOMNodeConvertible {
   @DOMBuilder func build() -> DOM.Node
 }
 

@@ -4,7 +4,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGTSpanElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGTSpanElement: SVGElement, SVGGraphicsElementBuildable {
     public init(@SVGBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("tspan", children: content())
     }

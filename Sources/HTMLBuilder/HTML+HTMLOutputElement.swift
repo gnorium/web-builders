@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLOutputElement: HTMLElement, @unchecked Sendable {
+  public class HTMLOutputElement: HTMLElement {
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init("output", inline: true) { content() }
     }

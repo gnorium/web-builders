@@ -4,7 +4,7 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension HTML {
-  public class HTMLQuoteElement: HTMLElement, @unchecked Sendable {
+  public class HTMLQuoteElement: HTMLElement {
     public init(_ name: String, @HTMLBuilder content: () -> [DOM.Node] = { [] }) {
       super.init(name, inline: stringEquals(name, "q")) { content() }
     }

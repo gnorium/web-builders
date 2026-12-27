@@ -5,7 +5,7 @@ import HTMLBuilder
 import WebTypes
 
 extension SVG {
-  public class SVGUseElement: SVGElement, SVGGraphicsElementBuildable, @unchecked Sendable {
+  public class SVGUseElement: SVGElement, SVGGraphicsElementBuildable {
     public init() { super.init("use") }
     public override init(id: Int32) { super.init(id: id) }
   }

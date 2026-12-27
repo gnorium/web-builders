@@ -3,13 +3,13 @@ import WebTypes
 
 extension XML {
   /// Text content node.
-  public final class Text: XML.Element, @unchecked Sendable {
+  public final class Text: XML.Element {
     public init(_ value: String) {
-      super.init(name: "", text: value)
+      super.init(specialNodeText: value)
     }
 
     public override func render(indent: Int = 0) -> String {
-      let ind = stringRepeating(" ", count: indent * 2)
+      let ind = XML.Element.safeIndentPrefix(indent)
       if let t = text, !stringIsEmpty(t) {
         return "\(ind)\(xmlEscape(t))"
       }
