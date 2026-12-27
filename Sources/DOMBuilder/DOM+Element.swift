@@ -305,6 +305,7 @@ extension DOM {
     #endif
 
     /// ASCII-lowercases a string using raw UTF-8 bytes (WASM-safe; leaves non-ASCII bytes untouched).
+    @usableFromInline
     internal static func asciiLowercased(_ value: String) -> String {
       var hasUpper = false
       for byte in value.utf8 where byte >= 65 && byte <= 90 {
@@ -322,6 +323,7 @@ extension DOM {
 
     /// Normalizes HTML attribute names to ASCII lowercase while preserving
     /// case-sensitive foreign-element (SVG/MathML) attribute names.
+    @usableFromInline
     internal func normalizedAttributeName(_ key: String) -> String {
       if case .html = ns {
         return Self.asciiLowercased(key)
@@ -331,6 +333,7 @@ extension DOM {
 
     /// Deduplicates HTML attributes case-insensitively (ASCII, last-write-wins)
     /// while leaving foreign-element attributes untouched.
+    @usableFromInline
     internal static func normalizedAttributes(
       _ attrs: [(String, String)], ns: DOM.Namespace
     ) -> [(String, String)] {
@@ -507,7 +510,13 @@ extension DOM {
         }
       #endif
       let normalizedKey = normalizedAttributeName(key)
-      attributes.removeAll { stringEquals(normalizedAttributeName($0.0), normalizedKey) }
+      var idx = attributes.count
+      while idx > 0 {
+        idx -= 1
+        if stringEquals(normalizedAttributeName(attributes[idx].0), normalizedKey) {
+          attributes.remove(at: idx)
+        }
+      }
       attributes.append((normalizedKey, value))
       return self
     }
@@ -521,7 +530,13 @@ extension DOM {
         }
       #endif
       let normalizedKey = normalizedAttributeName(key)
-      attributes.removeAll { stringEquals(normalizedAttributeName($0.0), normalizedKey) }
+      var idx = attributes.count
+      while idx > 0 {
+        idx -= 1
+        if stringEquals(normalizedAttributeName(attributes[idx].0), normalizedKey) {
+          attributes.remove(at: idx)
+        }
+      }
       return self
     }
 
@@ -857,7 +872,12 @@ extension DOM {
       public func hasAttribute(_ name: String) -> Bool {
         if id < 0 {
           let normalized = normalizedAttributeName(name)
-          return attributes.contains { stringEquals(normalizedAttributeName($0.0), normalized) }
+          for attr in attributes {
+            if stringEquals(normalizedAttributeName(attr.0), normalized) {
+              return true
+            }
+          }
+          return false
         }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
