@@ -3,9 +3,9 @@ import CSSOMBuilder
 import WebTypes
 import XCTest
 
-final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
+final class CSSAndCSSOMBuilderTests: XCTestCase {
 
-  // MARK: - F94: Typed CSS Grid track & flex overloads
+  // MARK: - Typed CSS Grid track & flex overloads
 
   func testGridTemplateOverloadsAcceptFlexRepeatAndTrackSizes() {
     XCTAssertEqual(gridTemplateRows(fr(0)).value, "0fr")
@@ -17,13 +17,13 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(gridTemplateRows(minmax(perc(20), fr(1))).value, "minmax(20%, 1fr)")
   }
 
-  // MARK: - F97: lineHeight transition property
+  // MARK: - lineHeight transition property
 
   func testTransitionPropertyUsesLineHeight() {
     XCTAssertEqual(transitionProperty(.lineHeight).value, "line-height")
   }
 
-  // MARK: - F99: Immutable RenderedSnapshot
+  // MARK: - Immutable RenderedSnapshot
 
   func testCSSOMRenderedSnapshotCapturesImmutableText() {
     let sheet = CSSOM.CSSStyleSheet(rules: [
@@ -39,7 +39,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(rendered, rendered)
   }
 
-  // MARK: - F109: Bare self-selector detection
+  // MARK: - Bare self-selector detection
 
   func testBareSelfSelectorDetection() {
     XCTAssertTrue(CSSOM.isBareSelfSelector("&"))
@@ -55,7 +55,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertFalse(CSSOM.isBareSelfSelector("\\&"))
   }
 
-  // MARK: - F112: Ordered nested declarations & rules
+  // MARK: - Ordered nested declarations & rules
 
   func testNestedDeclarationsPreserveExactCascadeOrder() {
     let css = CSSBuilder.render {
@@ -146,7 +146,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F113: Non-mutating deep copy when composing CSSStyleDeclaration
+  // MARK: - Non-mutating deep copy when composing CSSStyleDeclaration
 
   func testReusingDeclarationPreservesNestedRulesWithoutMutation() {
     let shared = CSSOM.CSSStyleDeclaration()
@@ -192,7 +192,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertTrue(mutable.cssText.contains("font-size: 14px"))
   }
 
-  // MARK: - F114 & F115: Comment-aware lexical scanner & :is() nesting
+  // MARK: - Comment-aware lexical scanner & :is() nesting
 
   func testContainsNestingSelectorSkipsCommentsQuotesAndEscapes() {
     XCTAssertFalse(CSSOM.containsNestingSelector(".child /* & */"))
@@ -203,7 +203,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertTrue(CSSOM.containsNestingSelector("& + &"))
   }
 
-  // MARK: - F116: CSSOM property name & priority normalization
+  // MARK: - CSSOM property name & priority normalization
 
   func testPropertyNameAndPriorityNormalization() {
     let decl = CSSOM.CSSStyleDeclaration()
@@ -236,7 +236,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(decl.length, 1)
   }
 
-  // MARK: - F117: Shorthand-expanded effective longhand queries
+  // MARK: - Shorthand-expanded effective longhand queries
 
   func testShorthandExpansionUpdatesEffectiveLonghandQueries() {
     let decl = CSSOM.CSSStyleDeclaration()
@@ -284,7 +284,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(radiusDecl.getPropertyValue("border-bottom-left-radius"), "8px")
   }
 
-  // MARK: - F118: Typed index error on out-of-bounds rule insertion
+  // MARK: - Typed index error on out-of-bounds rule insertion
 
   func testRuleInsertionThrowsTypedErrorWithoutMutating() throws {
     let list = CSSOM.CSSRuleList()
@@ -315,7 +315,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(mediaRule.cssRules.length, 1)
   }
 
-  // MARK: - F119: MediaList parsing & live sync with CSSMediaRule
+  // MARK: - MediaList parsing & live sync with CSSMediaRule
 
   func testMediaListSplitsTopLevelQueriesAndSyncsWithMediaRule() {
     let rule = CSSOM.CSSMediaRule(
@@ -338,7 +338,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(rule.conditionText, "screen, (min-width: 600px), speech")
   }
 
-  // MARK: - F120: CSSContainerRule.type == 0
+  // MARK: - CSSContainerRule.type == 0
 
   func testContainerRuleUsesNonLegacyZeroType() {
     let container = CSSOM.CSSContainerRule("(min-width: 40rem)")
@@ -346,7 +346,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertNotEqual(container.type, CSSOM.CSSMediaRule("screen").type)
   }
 
-  // MARK: - F121, F122, F123: Valid grammar & counter escaping
+  // MARK: - Valid grammar & counter escaping
 
   func testValidTransformBorderOutlineTabSizeAndCounterEscaping() {
     XCTAssertEqual(transform(translateX(px(2))).value, "translateX(2px)")
@@ -369,7 +369,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(counterReset(c).value, "part\\ one")
   }
 
-  // MARK: - F124: Boolean vs ARIA attribute selectors & ident escaping
+  // MARK: - Boolean vs ARIA attribute selectors & ident escaping
 
   func testAttributeSelectorsMatchHTMLBooleanARIAAndEscapeNames() {
     XCTAssertEqual(attribute(.disabled, true), "[disabled]")
@@ -386,7 +386,7 @@ final class Wave58CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertEqual(attribute("foo]bar"), "[foo\\]bar]")
   }
 
-  // MARK: - F125: Linear-time emission for 10,000 rules
+  // MARK: - Linear-time emission for 10,000 rules
 
   func testLargeStylesheetEmissionScalesLinearly() {
     let count = 10_000

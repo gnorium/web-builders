@@ -178,6 +178,6 @@ extension DOM {
 
   // Embedded Swift WASI (`wasm32-unknown-wasip1`) executes strictly single-threaded
   // on the browser main thread. Multi-threaded server/host builds (`#if !CLIENT`)
-  // keep `DOM.Node` non-`Sendable` so request handlers cannot share mutable trees (`F99`).
+  // keep `DOM.Node` non-`Sendable` so request handlers cannot share mutable trees.
   extension DOM.Node: @unchecked Sendable {}
 #endif

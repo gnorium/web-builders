@@ -4,7 +4,7 @@ import SVGBuilder
 import WebTypes
 import XCTest
 
-final class Wave41IconSpriteAndSerializationTests: XCTestCase {
+final class IconSpriteAndSerializationTests: XCTestCase {
 
   private func occurrenceCount(of needle: String, in haystack: String) -> Int {
     guard !needle.isEmpty else { return 0 }

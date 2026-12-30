@@ -18,7 +18,7 @@ struct HTMLContentTests {
   }
 
   @Test func serializedTextContentDoesNotCollideWithTextContentName() {
-    // Regression guard for Audit #11 P1-01: HTMLContent uses `serializedTextContent`
+    // Regression guard: HTMLContent uses `serializedTextContent`
     // rather than an optional `textContent: String?`, so client-side `DOM.Node.textContent: String`
     // can never be silently shadowed in optional expressions (`el?.textContent ?? ""`, `let s: String? = el.textContent`).
     func readSerialized(_ content: some HTMLContent) -> String? {

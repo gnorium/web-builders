@@ -7,9 +7,9 @@ import WebTypes
 import XMLBuilder
 import XCTest
 
-final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
+final class HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
 
-  // MARK: - F34: DOM node subclasses, nodeType & elementFactory hooks
+  // MARK: - DOM node subclasses, nodeType & elementFactory hooks
 
   func testDOMNodeSubclassesReportExactNodeTypesAndBridgedDispatch() {
     XCTAssertEqual(DOM.Element(ns: .html, tag: "div").nodeType, .elementNode)
@@ -63,7 +63,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(bridgedFragment?.nodeType, .documentFragmentNode)
   }
 
-  // MARK: - F37: Transparent DocumentFragment packed & whitespace-preserving context
+  // MARK: - Transparent DocumentFragment packed & whitespace-preserving context
 
   func testDocumentFragmentTransparentlyPropagatesPackedContextWithoutBreakingBlockSpacing() {
     let preWithFragment = pre {
@@ -120,7 +120,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(preWithNestedBlock.render(), "<pre><div><span>a</span><span>b</span></div></pre>")
   }
 
-  // MARK: - F38: xml:space="preserve" and compact SVG/XML text serialization
+  // MARK: - xml:space="preserve" and compact SVG/XML text serialization
 
   func testSVGAndXMLSerializationPreservesWhitespaceSensitiveTextContainers() {
     let svgWithPreserve = svg {
@@ -169,7 +169,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(root.render(), "<root>\n  <item>ok</item>\n</root>")
   }
 
-  // MARK: - F39: Presence-based HTML boolean attributes vs textual booleans
+  // MARK: - Presence-based HTML boolean attributes vs textual booleans
 
   func testHTMLBooleanModifiersRemoveAttributeWhenSwitchedOff() {
     XCTAssertEqual(input().disabled(true).disabled(false).render(), "<input/>")
@@ -225,7 +225,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(revertedScript, #"<script>const s = "<\!--";</script>"#)
   }
 
-  // MARK: - F40: Valid CSS dimensional numeric overloads vs unitless properties
+  // MARK: - Valid CSS dimensional numeric overloads vs unitless properties
 
   func testDimensionalNumericCSSOverloadsEmitPxForNonzeroAndZeroForZero() {
     let twelve = 12
@@ -289,7 +289,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(customProperty("--count", 5).value, "5")
   }
 
-  // MARK: - F41: CSS.KeyframesName serialization parity
+  // MARK: - CSS.KeyframesName serialization parity
 
   func testKeyframesRuleAndAnimationReferencesSerializeNamesIdentically() {
     let spacedRule = keyframes("fade in") {
@@ -323,7 +323,7 @@ final class Wave50HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     XCTAssertEqual(animationName("fade-in").value, "fade-in")
   }
 
-  // MARK: - F42: Source-order-preserving CSS declaration accumulation
+  // MARK: - Source-order-preserving CSS declaration accumulation
 
   func testCSSBuilderPreservesShorthandLonghandSourceOrderAndImportantPrecedence() {
     let interleavedCSS = CSSBuilder.render {

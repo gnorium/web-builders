@@ -7,9 +7,9 @@ import SVGBuilder
 import XMLBuilder
 import XCTest
 
-final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
+final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
 
-  // MARK: - F99: Immutable XML.RenderedSnapshot
+  // MARK: - Immutable XML.RenderedSnapshot
 
   func testXMLRenderedSnapshotIsSendableValueSnapshot() async {
     let root = XML.Element(name: "doc", text: "alpha")
@@ -24,7 +24,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertEqual(transferred.xml, "<doc>alpha</doc>")
   }
 
-  // MARK: - F126: SVG foreignObject XHTML namespace & nested SVG restoration
+  // MARK: - SVG foreignObject XHTML namespace & nested SVG restoration
 
   func testSVGForeignObjectEmitsXHTMLNamespaceAndRestoresNestedSVG() {
     let tree = svg {
@@ -48,7 +48,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F127: Unbound XLink prefix declares xmlns:xlink
+  // MARK: - Unbound XLink prefix declares xmlns:xlink
 
   func testSVGXLinkHrefEmitsNamespaceDeclarationWithoutDuplicatingExplicitBinding() {
     let autoDeclared = svg {
@@ -72,7 +72,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F128: Sprite-backed SVGs materialize structured children in XML export
+  // MARK: - Sprite-backed SVGs materialize structured children in XML export
 
   func testSVGSpriteChildrenMaterializeDuringXMLDocumentExport() {
     let icon = svg().viewBox(0, 0, 24, 24)
@@ -83,7 +83,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertTrue(xml.contains("<circle"), "Expected materialized sprite circle in XML: \(xml)")
   }
 
-  // MARK: - F129: XML attribute name validation & expanded-name deduplication
+  // MARK: - XML attribute name validation & expanded-name deduplication
 
   func testXMLAttributeValidationAndExpandedNamespaceDeduplication() throws {
     let dedup = XML.Element(name: "item", attributes: [("id", "a"), ("id", "b")])
@@ -136,7 +136,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     }
   }
 
-  // MARK: - F130: Mutable XML.Comment sanitization & invalid document roots
+  // MARK: - Mutable XML.Comment sanitization & invalid document roots
 
   func testXMLCommentMutationAndDocumentRootValidation() {
     let c = XML.Comment("ok")
@@ -151,7 +151,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     }
   }
 
-  // MARK: - F131: Prefixed SVG text container preserves whitespace
+  // MARK: - Prefixed SVG text container preserves whitespace
 
   func testXMLPrettyPrintPreservesPrefixedSVGTextContainers() {
     let root = XML.Element(name: "s:svg", attributes: [("xmlns:s", "http://www.w3.org/2000/svg")])
@@ -171,7 +171,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F132: Safe indentation bounds (Int.min / Int.max)
+  // MARK: - Safe indentation bounds (Int.min / Int.max)
 
   func testXMLIndentationClampsNegativeAndExtremeDepths() {
     let el = XML.Element(name: "leaf", text: "ok")
@@ -182,7 +182,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertTrue(deep.hasSuffix("<leaf>ok</leaf>"))
   }
 
-  // MARK: - F133, F134, F135: ALTO validation, non-colliding IDs & PRINTED_IMG_NR
+  // MARK: - ALTO validation, non-colliding IDs & PRINTED_IMG_NR
 
   func testALTOValidationIDReservationAndPrintedImageNumber() throws {
     let validWord = ALTO.String(content: "ok", confidence: 0.9, hpos: 0, vpos: 0, width: 10, height: 10)
@@ -251,7 +251,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertTrue(xml2.contains("PRINTED_IMG_NR=\"v\""), xml2)
   }
 
-  // MARK: - F136: Optional-binding catch & try validation
+  // MARK: - Optional-binding catch & try validation
 
   func testJSTryOptionalCatchAndValidation() {
     let optionalCatch = JSStatement.tryBlock(
@@ -289,7 +289,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     }
   }
 
-  // MARK: - F137: Standalone await termination
+  // MARK: - Standalone await termination
 
   func testJSStatementAwaitTerminatesBeforeParenthesizedAndBracketedStatements() {
     let code = JSBuilder.render {
@@ -302,7 +302,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertTrue(code.contains("await g();\n[0].forEach(use);"), code)
   }
 
-  // MARK: - F138: Expression statement parenthesization
+  // MARK: - Expression statement parenthesization
 
   func testJSExpressionStatementsParenthesizeAmbiguousLeadingForms() {
     XCTAssertEqual(
@@ -331,7 +331,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F139: Consistent object method shorthand vs anonymous function
+  // MARK: - Consistent object method shorthand vs anonymous function
 
   func testJSObjectSerializationPreservesMethodVsFunctionSemantics() {
     let compactMethod = JSExpression.object([
@@ -354,7 +354,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F140: Checked JS property & method identifier names
+  // MARK: - Checked JS property & method identifier names
 
   func testJSPropertyAccessUsesBracketNotationForNonIdentifiers() {
     let table: JSExpression = .identifier("table")
@@ -367,7 +367,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F141: Comma expressions parenthesized in assignment-expression slots
+  // MARK: - Comma expressions parenthesized in assignment-expression slots
 
   func testJSCommaExpressionsAreParenthesizedInArgumentsArraysObjectsAndInitializers() {
     let comma = JSExpression.binary(",", .identifier("a"), .identifier("b"))
@@ -379,7 +379,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertEqual(JSStatement.var(JSIdentifier("z"), comma).render(indent: 0), "var z = (a, b);")
   }
 
-  // MARK: - F142: Statement-only throw & lowered expression-context throw
+  // MARK: - Statement-only throw & lowered expression-context throw
 
   func testJSThrowStatementAndLoweredConditionalThrow() {
     let err = JSExpression.new("Error", [.string("boom")])
@@ -391,7 +391,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F144: General expression-callee callFunc & callAsFunction
+  // MARK: - General expression-callee callFunc & callAsFunction
 
   func testJSCallFuncAndCallAsFunctionSupportArbitraryExpressionCallees() {
     let arrow = JSExpression.arrowFunction([JSIdentifier("x")], [.return(.identifier("x"))])
@@ -403,7 +403,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F145: Deterministic UTF-8 byte-sorted JS dictionary objects
+  // MARK: - Deterministic UTF-8 byte-sorted JS dictionary objects
 
   func testJSDictionaryObjectSortsKeysByUTF8Bytes() {
     let obj = object([
@@ -414,7 +414,7 @@ final class Wave58SVGXMLALTOAndJSBuilderTests: XCTestCase {
     XCTAssertEqual(obj.build(), "{ B: 3, a: 2, z: 1 }")
   }
 
-  // MARK: - F146: Template literal CR and NUL escaping
+  // MARK: - Template literal CR and NUL escaping
 
   func testJSTemplateLiteralEscapesCRAndNUL() {
     let rendered = JSExpression.templateLiteral("a\rb\u{00}c", []).build()

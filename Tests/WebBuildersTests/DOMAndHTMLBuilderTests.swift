@@ -7,9 +7,9 @@ import SVGBuilder
 import WebTypes
 import XCTest
 
-final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
+final class DOMAndHTMLBuilderTests: XCTestCase {
 
-  // MARK: - F99: DOM.RenderedSnapshot & concurrent IconSprite safety
+  // MARK: - DOM.RenderedSnapshot & concurrent IconSprite safety
 
   func testRenderedSnapshotIsSendableAndEquatable() async {
     let node = div {
@@ -64,7 +64,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(sprite.hashComputationCount, 64)
   }
 
-  // MARK: - F102: Case-insensitive HTML attribute replacement vs foreign-element casing
+  // MARK: - Case-insensitive HTML attribute replacement vs foreign-element casing
 
   func testHTMLAttributeNamesAreASCIINormalizedAndDeduplicated() {
     let replaced = div()
@@ -104,7 +104,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F103: translate boolean serialization
+  // MARK: - translate boolean serialization
 
   func testTranslateBooleanAttributesEmitYesOrNo() {
     XCTAssertEqual(div().translate(false).render(), "<div translate=\"no\"></div>")
@@ -119,7 +119,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(input().disabled(false).render(), "<input/>")
   }
 
-  // MARK: - F104: Attribute carriage return escaping
+  // MARK: - Attribute carriage return escaping
 
   func testAttributeCarriageReturnIsEscapedAsNumericReference() {
     XCTAssertEqual(escapeHTMLAttributeValue("a\rb"), "a&#13;b")
@@ -127,7 +127,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(escapeHTMLTextContent("a\rb"), "a\rb")
   }
 
-  // MARK: - F105: DocumentFragment sibling spacing
+  // MARK: - DocumentFragment sibling spacing
 
   func testEmptyAndBlockFragmentsDoNotIntroduceSpuriousSpaces() {
     let emptyBetweenInline = div {
@@ -159,7 +159,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(emptyTopLevel.render(), "<div>a</div><div>b</div>")
   }
 
-  // MARK: - F106: Exact UTF-8 sprite ID keying & conflict rejection
+  // MARK: - Exact UTF-8 sprite ID keying & conflict rejection
 
   func testIconSpriteDistinguishesNFCAndNFDIDsAndRejectsConflicts() {
     let nfc = "icon-\u{00E9}"        // é (precomposed)
@@ -205,7 +205,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertFalse(conflictRendered.contains("<use href=\"#shared-id\"></use>"))
   }
 
-  // MARK: - F128: Structured sprite shape retention on DOM.Element
+  // MARK: - Structured sprite shape retention on DOM.Element
 
   func testSpriteSymbolRetainsChildElementsAndShapeBuilder() {
     let circleEl = circle().cx(512).cy(512).r(256)
@@ -233,7 +233,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(built?.first?.tag, "circle")
   }
 
-  // MARK: - F107: Class-derived CSS selector escaping & HTML ASCII whitespace
+  // MARK: - Class-derived CSS selector escaping & HTML ASCII whitespace
 
   func testClassDerivedSelectorSplitsOnHTMLWhitespaceAndEscapesIdentifier() {
     let rule = selector("&:hover") {
@@ -272,7 +272,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(whitespaceOnlyCollector.getAndReset(), "")
   }
 
-  // MARK: - F108: Reusable style blocks do not mutate caller declarations & multiple sentinels merge
+  // MARK: - Reusable style blocks do not mutate caller declarations & multiple sentinels merge
 
   func testReusableStyleBlockAccumulatesAllSentinelsWithoutMutation() {
     let firstDecl = CSSOM.CSSStyleDeclaration()
@@ -314,7 +314,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(deepSelfRule.style.length, 1)
   }
 
-  // MARK: - F110: Exact UTF-8 first-seen global stylesheet deduplication
+  // MARK: - Exact UTF-8 first-seen global stylesheet deduplication
 
   func testGlobalStyleDeduplicatesByExactUTF8BytesPreservingFirstSeenOrder() {
     let unicodeCollector = HTMLGlobalStyle.collecting {
@@ -338,7 +338,7 @@ final class Wave58DOMAndHTMLBuilderTests: XCTestCase {
     )
   }
 
-  // MARK: - F111: Owner registry deduplication & full reset
+  // MARK: - Owner registry deduplication & full reset
 
   func testGlobalStyleOwnerRegistryDeduplicatesMergesAndClearsAllStateOnReset() async {
     let collector = HTMLGlobalStyle.collecting {

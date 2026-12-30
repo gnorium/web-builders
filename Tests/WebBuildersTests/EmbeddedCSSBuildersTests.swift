@@ -4,12 +4,11 @@ import Foundation
 import WebTypes
 import XCTest
 
-/// Wave 46 `WP-46K` (`F27`) regression tests:
 /// Verifies public CSS property builders (`textBox`, `textBoxTrim`,
 /// `textBoxEdge`, `containIntrinsicSize`, `containIntrinsicBlockSize`)
 /// serialize exact CSS values and obey the Embedded Swift / WASI safety
 /// contract with zero unguarded `String.+` / `String.==` operations.
-final class Wave46EmbeddedCSSBuildersTests: XCTestCase {
+final class EmbeddedCSSBuildersTests: XCTestCase {
 
   func testTextBoxBuildersEmitExpectedProperties() {
     let trim = textBoxTrim(.trimBoth)

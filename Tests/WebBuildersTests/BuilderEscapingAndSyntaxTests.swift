@@ -7,9 +7,9 @@ import WebTypes
 import XMLBuilder
 import XCTest
 
-final class Wave21BuildersAuditTests: XCTestCase {
+final class BuilderEscapingAndSyntaxTests: XCTestCase {
 
-  // MARK: - #9 XML text vs attribute escaping
+  // MARK: - XML text vs attribute escaping
 
   func testXMLEscapeDifferentiatesTextAndAttributeContexts() {
     XCTAssertEqual(
@@ -51,7 +51,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     )
   }
 
-  // MARK: - #25 IconSprite symbol id escaping
+  // MARK: - IconSprite symbol id escaping
 
   func testIconSpriteEscapesSymbolIDAttribute() {
     let html = DOM.IconSprite.renderingStandalone {
@@ -70,7 +70,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     XCTAssertFalse(html.contains("onclick=\"alert(1)"))
   }
 
-  // MARK: - #26 Inline style semicolon separation
+  // MARK: - Inline style semicolon separation
 
   func testInlineStyleMergeInsertsSemicolonOnlyWhenMissing() {
     let flexDecl = CSSOM.CSSStyleDeclaration()
@@ -132,7 +132,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     XCTAssertEqual(rendered, "<div style=\"color:red; display: flex;\"></div>")
   }
 
-  // MARK: - #27 Quote-aware `&` replacement for classless roots
+  // MARK: - Quote-aware `&` replacement for classless roots
 
   func testClasslessRootAmpersandReplacementPreservesQuotedAmpersands() {
     let outerRule = selector("&[data-label=\"A&B\"]") {
@@ -186,7 +186,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     XCTAssertTrue(nestedCSS.contains("[data-y='3&4'] {"), "Unexpected CSS: \(nestedCSS)")
   }
 
-  // MARK: - #28 JS `for` initializer strips at most one trailing semicolon
+  // MARK: - JS `for` initializer strips at most one trailing semicolon
 
   func testForLoopInitializerPreservesSemicolonsInsideStringLiterals() {
     let loop = `for`(
@@ -226,7 +226,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     )
   }
 
-  // MARK: - #29 Exponentiation left operand negative number literals
+  // MARK: - Exponentiation left operand negative number literals
 
   func testExponentiationParenthesizesNegativeNumberLeftOperands() {
     XCTAssertEqual(JSExpression.binary("**", .number(-2), .number(2)).build(), "(-2) ** 2")
@@ -249,7 +249,7 @@ final class Wave21BuildersAuditTests: XCTestCase {
     XCTAssertEqual(JSExpression.binary("**", .number(2), .number(-3)).build(), "2 ** -3")
   }
 
-  // MARK: - #30 `__proto__` computed object key & shorthand exclusion
+  // MARK: - `__proto__` computed object key & shorthand exclusion
 
   func testProtoKeyUsesComputedPropertySyntaxAndDisablesShorthand() {
     let inlineObj = JSExpression.object([

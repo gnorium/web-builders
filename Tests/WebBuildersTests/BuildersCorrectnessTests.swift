@@ -5,9 +5,9 @@ import JSBuilder
 import XMLBuilder
 import XCTest
 
-final class Wave38BuildersCorrectnessTests: XCTestCase {
+final class BuildersCorrectnessTests: XCTestCase {
 
-  // MARK: - #32 HTMLScriptElement context-aware JSON vs JS sanitization
+  // MARK: - HTMLScriptElement context-aware JSON vs JS sanitization
 
   private func extractScriptBody(
     _ html: String,
@@ -137,7 +137,7 @@ final class Wave38BuildersCorrectnessTests: XCTestCase {
     )
   }
 
-  // MARK: - #33 Precedence-aware JSStatement.await
+  // MARK: - Precedence-aware JSStatement.await
 
   func testJSStatementAwaitParenthesizesLowPrecedenceExpressions() {
     XCTAssertEqual(
@@ -189,7 +189,7 @@ final class Wave38BuildersCorrectnessTests: XCTestCase {
     )
   }
 
-  // MARK: - #34 Compact mixed-content XML.Element rendering
+  // MARK: - Compact mixed-content XML.Element rendering
 
   func testXMLElementMixedContentViaTextPropertyPreservesInlineWhitespace() {
     let p = XML.Element(name: "p", text: "A")
