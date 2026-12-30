@@ -438,8 +438,31 @@ public func src(_ value: String) -> CSS.Property {
 }
 
 /// `@font-face`'s `font-display`: how text waits for its face.
-public enum FontDisplay: String, Sendable {
+public enum FontDisplay: RawRepresentable, Equatable, Sendable {
   case auto, block, swap, fallback, optional
+
+  public var rawValue: String {
+    switch self {
+    case .auto: return "auto"
+    case .block: return "block"
+    case .swap: return "swap"
+    case .fallback: return "fallback"
+    case .optional: return "optional"
+    }
+  }
+
+  public init?(rawValue: String) {
+    if stringEquals(rawValue, "auto") { self = .auto }
+    else if stringEquals(rawValue, "block") { self = .block }
+    else if stringEquals(rawValue, "swap") { self = .swap }
+    else if stringEquals(rawValue, "fallback") { self = .fallback }
+    else if stringEquals(rawValue, "optional") { self = .optional }
+    else { return nil }
+  }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    stringEquals(lhs.rawValue, rhs.rawValue)
+  }
 }
 
 /// `@font-face`'s `font-display` descriptor.

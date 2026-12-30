@@ -15,6 +15,23 @@ final class StaticStyleSheetEmitterTests: XCTestCase {
     return url
   }
 
+  func testOwnerMustBeASingleSafeFilenameBeforeAnyWrite() throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let directory = root.appendingPathComponent("Public", isDirectory: true)
+    for owner in ["", ".", "..", "../escape", "a..b", "a/b", "a\\b", "a:b", "a b", "é", "%2F", "a\0b"] {
+      XCTAssertThrowsError(try StaticStyleSheetEmitter.emit(owner: owner, css: "", publicDirectory: directory.path)) {
+        XCTAssertEqual($0 as? StaticStyleSheetEmitter.EmissionError, .invalidOwner(owner))
+      }
+    }
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    let relative = try StaticStyleSheetEmitter.emit(
+      owner: "Grid_2.v1-alpha", css: ".grid{}", publicDirectory: directory.path
+    )
+    XCTAssertEqual(relative, "style-sheets/Grid_2.v1-alpha.css")
+    XCTAssertEqual(try String(contentsOf: directory.appendingPathComponent(relative), encoding: .utf8), ".grid{}")
+  }
+
   func testOverlappingSessionsKeepDirectoriesAndPathsIsolated() throws {
     let root = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

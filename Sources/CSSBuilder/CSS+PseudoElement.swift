@@ -86,7 +86,7 @@ extension CSS {
       case .placeholder: return "::placeholder"
       case .marker: return "::marker"
       case .backdrop: return "::backdrop"
-      case .highlight(let name): return "::highlight(\(name))"
+      case .highlight(let name): return "::highlight(\(escapeCSSIdent(name)))"
       case .webkitDetailsMarker: return "::-webkit-details-marker"
       case .webkitSearchCancelButton: return "::-webkit-search-cancel-button"
       case .webkitSearchDecoration: return "::-webkit-search-decoration"
@@ -158,7 +158,9 @@ extension CSS {
       } else if stringEquals(rawValue, "::backdrop") {
         self = .backdrop
       } else if stringStartsWith(rawValue, "::highlight("), stringEndsWith(rawValue, ")") {
-        self = .highlight(stringRemoveSuffix(stringRemovePrefix(rawValue, "::highlight("), ")"))
+        let name = stringRemoveSuffix(stringRemovePrefix(rawValue, "::highlight("), ")")
+        guard !stringIsEmpty(stringTrim(name)) else { return nil }
+        self = .highlight(name)
       } else if stringEquals(rawValue, "::-webkit-details-marker") {
         self = .webkitDetailsMarker
       } else if stringEquals(rawValue, "::-webkit-search-cancel-button") {

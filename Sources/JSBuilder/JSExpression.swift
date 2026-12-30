@@ -305,21 +305,9 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       }
       return "\(op)\(operand)"
     case .arrowFunction(let params, let body):
-      // Omit parentheses for single parameters (idiomatic style)
-      var paramNames: [String] = []
-      for param in params {
-        if case .identifier(let name) = param.expression {
-          paramNames.append(name)
-        } else {
-          paramNames.append(param.expression.build())
-        }
-      }
-      let paramList: String
-      if params.count == 1 {
-        paramList = paramNames[0]
-      } else {
-        paramList = "(\(paramNames.joinedString(separator: ", ")))"
-      }
+      let names = jsParamList(params)
+      let paramList = params.count == 1 && isJSIdentifier(names) && !isJSReservedWord(names)
+        ? names : "(\(names))"
 
       // Multi-line arrow functions: body at current indent + 1
       var bodyCode = ""
@@ -494,7 +482,7 @@ private func jsParamList(_ params: [JSIdentifier]) -> String {
       paramNames.append(param.expression.build())
     }
   }
-  return paramNames.joinedString(separator: ", ")
+  return stringJoin(paramNames, separator: ", ")
 }
 
 private func jsStringLiteral(_ s: String) -> String {
@@ -530,12 +518,26 @@ private func renderObjectProperty(
   if allowPropertyShorthand,
     case .identifier(let name) = value,
     isJSIdentifier(key),
+    !isJSReservedWord(key),
     !stringEquals(key, "__proto__"),
     stringEquals(name, key)
   {
     return key
   }
   return "\(renderedKey): \(value.renderAssignmentExpression(indent: indent))"
+}
+
+// Includes literals and words reserved in modules or strict mode.
+private let jsReservedWords = [
+  "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+  "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",
+  "if", "implements", "import", "in", "instanceof", "interface", "let", "new", "null",
+  "package", "private", "protected", "public", "return", "static", "super", "switch",
+  "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
+]
+
+private func isJSReservedWord(_ name: String) -> Bool {
+  jsReservedWords.contains { stringEquals(name, $0) }
 }
 
 private func isJSIdentifier(_ s: String) -> Bool {
@@ -584,18 +586,20 @@ public func call(_ funcName: String, _ args: [JSExpression]) -> JSExpression {
   .call(funcName, args)
 }
 
-/// Object literal (dictionary keys sorted deterministically by UTF-8 byte order).
-public func object(_ props: [String: JSExpression]) -> JSExpression {
-  let sorted = props.sorted { lhs, rhs in
-    lhs.key.utf8.lexicographicallyPrecedes(rhs.key.utf8)
+#if SERVER
+  /// Object literal (dictionary keys sorted deterministically by UTF-8 byte order).
+  public func object(_ props: [String: JSExpression]) -> JSExpression {
+    let sorted = props.sorted { lhs, rhs in
+      lhs.key.utf8.lexicographicallyPrecedes(rhs.key.utf8)
+    }
+    var pairs: [(String, JSExpression)] = []
+    pairs.reserveCapacity(sorted.count)
+    for (key, value) in sorted {
+      pairs.append((key, value))
+    }
+    return .object(pairs)
   }
-  var pairs: [(String, JSExpression)] = []
-  pairs.reserveCapacity(sorted.count)
-  for (key, value) in sorted {
-    pairs.append((key, value))
-  }
-  return .object(pairs)
-}
+#endif
 
 // MARK: - Protocol Conformances
 

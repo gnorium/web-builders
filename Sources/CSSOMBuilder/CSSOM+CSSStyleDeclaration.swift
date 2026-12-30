@@ -286,7 +286,43 @@ extension CSSOM {
     open func removeProperty(_ property: String) -> String {
       let name = Self.normalizePropertyName(property)
       let priorValue = getPropertyValue(name)
-      removeDeclarationEntries(named: name)
+      let targets = Self.shorthandLonghands(name) ?? [name]
+      func covers(_ property: String) -> Bool {
+        targets.contains { stringEquals($0, property) }
+      }
+
+      // Rewrite the source stream, including overridden declarations. A
+      // surviving sibling keeps the shorthand's order ID so nested rules
+      // slotted on either side of it stay in place.
+      var remaining: [OrderedDeclaration] = []
+      var stream: [StyleItem] = []
+      remaining.reserveCapacity(entries.count)
+      stream.reserveCapacity(items.count)
+      var index = 0
+      for item in items {
+        guard case .declaration(let property, let value, let important) = item else {
+          stream.append(item)
+          continue
+        }
+        let entry = entries[index]
+        index += 1
+        if stringEquals(property, name) || covers(property) { continue }
+        guard let longhands = Self.shorthandLonghands(property), longhands.contains(where: covers) else {
+          remaining.append(entry)
+          stream.append(item)
+          continue
+        }
+        if longhands.allSatisfy(covers) { continue }
+        guard let expanded = Self.expandShorthand(property, value, preserveVariables: true) else { continue }
+        for (sibling, component) in expanded where !covers(sibling) {
+          remaining.append(OrderedDeclaration(
+            orderID: entry.orderID, property: sibling, value: component, isImportant: important
+          ))
+          stream.append(.declaration(property: sibling, value: component, isImportant: important))
+        }
+      }
+      entries = remaining
+      items = stream
       effectiveDirty = true
       return priorValue
     }
@@ -572,7 +608,9 @@ extension CSSOM {
       return (width, style, color)
     }
 
-    private static func expandShorthand(_ property: String, _ value: String) -> [(String, String)]? {
+    private static func expandShorthand(
+      _ property: String, _ value: String, preserveVariables: Bool = false
+    ) -> [(String, String)]? {
       guard let longhands = shorthandLonghands(property) else { return nil }
       let trimmed = CSSOM.trimASCIIWhitespace(value)
       guard !stringIsEmpty(trimmed) else { return nil }
@@ -581,7 +619,7 @@ extension CSSOM {
         let kw = CSSOM.asciiLowercased(trimmed)
         return longhands.map { ($0, kw) }
       }
-      if containsVarReference(trimmed) {
+      if !preserveVariables && containsVarReference(trimmed) {
         // Pending-substitution value: prevent stale prior longhands from surfacing.
         return longhands.map { ($0, "") }
       }

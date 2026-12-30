@@ -117,12 +117,6 @@ private func copyDeclarations(
   }
 }
 
-private func cloneDeclaration(_ source: CSSOM.CSSStyleDeclaration) -> CSSOM.CSSStyleDeclaration {
-  let copy = CSSOM.CSSStyleDeclaration()
-  copyDeclarations(from: source, into: copy)
-  return copy
-}
-
 private func extractClasslessSelfRules(
   _ rule: CSSOM.CSSRule,
   into inline: CSSOM.CSSStyleDeclaration,
@@ -133,21 +127,20 @@ private func extractClasslessSelfRules(
     return
   }
   let trimmed = stringTrim(sr.selectorText)
-  if stringContains(trimmed, "&") {
-    let replaced = stringTrim(CSSOM.joinSelectors("", trimmed))
-    if stringIsEmpty(replaced) {
-      copyDeclarations(from: sr.style, into: inline)
-      for nested in sr.nestedRules {
+  if CSSOM.isBareSelfSelector(trimmed) || stringIsEmpty(sr.selectorText) {
+    for item in sr.orderedItems {
+      switch item {
+      case .declaration(let property, let value, let important):
+        inline.appendProperty(property, value, important ? "important" : "")
+      case .nestedRule(let nested):
         extractClasslessSelfRules(nested, into: inline, globals: &globals)
       }
-      return
     }
-    globals.append(
-      CSSOM.CSSStyleRule(replaced, style: cloneDeclaration(sr.style), nestedRules: sr.nestedRules)
-    )
-    return
+  } else if CSSOM.containsNestingSelector(trimmed) {
+    globals.append(sr.copy(replacingSelectorWith: CSSOM.joinSelectors("", trimmed)))
+  } else {
+    globals.append(rule)
   }
-  globals.append(rule)
 }
 
 /// Central helper for processing style blocks with prefix support.
@@ -164,17 +157,6 @@ public func processStyleBlock(
   // never mutates the caller's CSSStyleDeclaration.
   let effectiveInlineDecl = CSSOM.CSSStyleDeclaration()
   var styleRules: [CSSOM.CSSRule] = []
-
-  for rule in cssItems {
-    if let styleRule = rule as? CSSOM.CSSStyleRule, stringIsEmpty(styleRule.selectorText) {
-      copyDeclarations(from: styleRule.style, into: effectiveInlineDecl)
-      for nested in styleRule.nestedRules {
-        styleRules.append(nested)
-      }
-    } else {
-      styleRules.append(rule)
-    }
-  }
 
   func buildInlineStyle(_ decl: CSSOM.CSSStyleDeclaration) -> String {
     guard decl.length > 0 else { return "" }
@@ -209,17 +191,17 @@ public func processStyleBlock(
     selectorPrefix = ".\(escapeCSSClassIdentifier(firstClass))"
   }
 
-  // 2. For classless roots, selector("&") has no prefix to expand against.
-  // Resolve self-rules into inline declarations recursively BEFORE discarding
-  // stylesheet-only rules on CLIENT so classless `&` rules behave identically
-  // across server and client without mutating caller rule objects.
-  if stringIsEmpty(selectorPrefix) && !styleRules.isEmpty {
-    var filteredRules: [CSSOM.CSSRule] = []
-    filteredRules.reserveCapacity(styleRules.count)
-    for rule in styleRules {
-      extractClasslessSelfRules(rule, into: effectiveInlineDecl, globals: &filteredRules)
+  // Visit inline declarations and classless self rules in cascade order
+  // before discarding stylesheet-only rules on the client.
+  for rule in cssItems {
+    if stringIsEmpty(selectorPrefix) {
+      extractClasslessSelfRules(rule, into: effectiveInlineDecl, globals: &styleRules)
+    } else if let styleRule = rule as? CSSOM.CSSStyleRule, stringIsEmpty(styleRule.selectorText) {
+      copyDeclarations(from: styleRule.style, into: effectiveInlineDecl)
+      styleRules.append(contentsOf: styleRule.nestedRules)
+    } else {
+      styleRules.append(rule)
     }
-    styleRules = filteredRules
   }
 
   // Build inline style string AFTER classless selector("&") promotion.
@@ -412,15 +394,16 @@ extension HTMLElementBuildable {
 
   // MARK: - Universal Attributes
   public func data(_ key: String, _ value: String) -> Self {
-    addingAttribute("data-\(key)", value)
+    guard DOM.Element.isValidAttributeName(key) else { return self }
+    return addingAttribute("data-\(key)", value)
   }
 
   public func data(_ key: String, _ value: Bool) -> Self {
-    addingAttribute("data-\(key)", value ? "true" : "false")
+    data(key, value ? "true" : "false")
   }
 
   public func data(_ key: String, _ value: Int) -> Self {
-    addingAttribute("data-\(key)", intToString(value))
+    data(key, intToString(value))
   }
 
   // ARIA attributes
@@ -612,10 +595,12 @@ extension HTMLElementBuildable {
   }
 
   public func setAttribute(_ name: String, _ value: String) -> Self {
-    addingAttribute(name, value)
+    guard DOM.Element.isValidAttributeName(name) else { return self }
+    return addingAttribute(name, value)
   }
 
   public func setAttribute(_ name: String, _ value: Bool) -> Self {
+    guard DOM.Element.isValidAttributeName(name) else { return self }
     if stringEquals(htmlASCIILowercased(name), "translate") {
       return addingAttribute("translate", value ? "yes" : "no")
     }
@@ -626,10 +611,10 @@ extension HTMLElementBuildable {
   }
 
   public func setAttribute(_ name: String, _ value: Int) -> Self {
-    addingAttribute(name, intToString(value))
+    setAttribute(name, intToString(value))
   }
 
   public func setAttribute(_ name: String, _ value: Double) -> Self {
-    addingAttribute(name, doubleToString(value))
+    setAttribute(name, doubleToString(value))
   }
 }

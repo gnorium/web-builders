@@ -21,16 +21,7 @@ import WebTypes
   /// small for it with `-(bytes + 1)`—the room it needs—so the read grows
   /// once and succeeds, where a fixed buffer cut a long value off silently.
   func elementValue(_ elementID: Int32) -> String {
-    var capacity = 256
-    while true {
-      var buffer = [UInt8](repeating: 0, count: capacity)
-      let length = element_getValue(elementID, &buffer, Int32(capacity))
-      if length >= 0 { return String(decoding: buffer[0..<Int(length)], as: UTF8.self) }
-      guard length < -1 else { return "" }
-      let needed = Int(-length) - 1 + 16
-      guard needed > capacity else { return "" }
-      capacity = needed
-    }
+    readBridgeString(initialCapacity: 256) { element_getValue(elementID, $0, $1) } ?? ""
   }
 
   @_extern(wasm, module: "env", name: "element_getDefaultValue")
@@ -41,16 +32,7 @@ import WebTypes
   /// A form control's `defaultValue`—what the markup gave it—however long,
   /// read as `elementValue` reads `value`.
   func elementDefaultValue(_ elementID: Int32) -> String {
-    var capacity = 256
-    while true {
-      var buffer = [UInt8](repeating: 0, count: capacity)
-      let length = element_getDefaultValue(elementID, &buffer, Int32(capacity))
-      if length >= 0 { return String(decoding: buffer[0..<Int(length)], as: UTF8.self) }
-      guard length < -1 else { return "" }
-      let needed = Int(-length) - 1 + 16
-      guard needed > capacity else { return "" }
-      capacity = needed
-    }
+    readBridgeString(initialCapacity: 256) { element_getDefaultValue(elementID, $0, $1) } ?? ""
   }
 
   @_extern(wasm, module: "env", name: "element_setValue")

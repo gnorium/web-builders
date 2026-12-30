@@ -125,12 +125,29 @@ extension DOM {
 
   open class Comment: Node {
     public override var nodeType: HTML.NodeType { .commentNode }
+
+    /// Separate every adjacent pair of hyphens, including pairs exposed
+    /// by stripping NULs, and protect both comment delimiters.
+    public static func sanitizeHTMLComment(_ content: String) -> String {
+      var bytes: [UInt8] = []
+      bytes.reserveCapacity(content.utf8.count)
+      for byte in content.utf8 where byte != 0 {
+        if byte == 0x2D, bytes.last == 0x2D { bytes.append(0x20) }
+        if byte == 0x3E, bytes.isEmpty || (bytes.count == 1 && bytes[0] == 0x2D) {
+          bytes.insert(0x20, at: 0)
+        }
+        bytes.append(byte)
+      }
+      if bytes.last == 0x2D { bytes.append(0x20) }
+      return String(decoding: bytes, as: UTF8.self)
+    }
+
     #if CLIENT
       public override func render(indent: Int = 0) -> String {
         guard id >= 0 else { return "" }
         let content = DOM.Element.readNodeTextContent(id: id)
         var bytes: [UInt8] = [60, 33, 45, 45]
-        bytes.append(contentsOf: content.utf8)
+        bytes.append(contentsOf: Self.sanitizeHTMLComment(content).utf8)
         bytes.append(contentsOf: [45, 45, 62])
         return String(decoding: bytes, as: UTF8.self)
       }

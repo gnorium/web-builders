@@ -33,8 +33,9 @@ extension DOM {
       inline: Bool = false
     ) {
       self.ns = ns
-      self.tag = tag
-      self.attributes = Self.normalizedAttributes(attributes, ns: ns)
+      // An invalid name makes this node inert. Never emit a partial tag.
+      self.tag = Self.isValidTagName(tag) ? tag : ""
+      self.attributes = Self.normalizedAttributes(attributes.filter { Self.isValidAttributeName($0.0) }, ns: ns)
       self.children = children
       self.selfClosing = selfClosing
       self.inline = inline
@@ -91,6 +92,13 @@ extension DOM {
     }
 
     override func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
+      guard !stringIsEmpty(tag) else { return }
+      if let body = sanitizedRawText() {
+        out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
+        out.append(body)
+        out.append("</"); out.append(tag); out.append(">")
+        return
+      }
       if selfClosing {
         out.append("<"); out.append(tag); writeAttributes(to: &out); out.append("/>")
         return
@@ -221,6 +229,7 @@ extension DOM {
 
     private func writeAttributes(to out: inout String) {
       for attr in Self.normalizedAttributes(attributes, ns: ns) {
+        guard Self.isValidAttributeName(attr.0) else { continue }
         out.append(" "); out.append(attr.0); out.append("=\"")
         appendEscapedHTML(attr.1, quotes: true, to: &out)
         out.append("\"")
@@ -286,7 +295,7 @@ extension DOM {
     /// ASCII-lowercased browser `tagName` for hydrated/browser-backed nodes
     /// (where HTML `Element.tagName` returns uppercase names like `"BUTTON"`).
     internal static func effectiveTag(of element: Element) -> String {
-      stringIsEmpty(element.tag) ? asciiLowercased(element.tagName) : element.tag
+      element.id >= 0 ? asciiLowercased(element.tagName) : element.tag
     }
 
     static func isPhrasing(_ node: Node) -> Bool {
@@ -303,6 +312,41 @@ extension DOM {
       return isPhrasing(left) || isPhrasing(right)
     }
     #endif
+
+    public static func isValidTagName(_ name: String) -> Bool {
+      isValidMarkupName(name)
+    }
+
+    public static func isValidAttributeName(_ name: String) -> Bool {
+      isValidMarkupName(name)
+    }
+
+    /// HTML syntax delimiters, controls and Unicode noncharacters are forbidden.
+    /// Colons are valid in qualified names such as xlink:href.
+    private static func isValidMarkupName(_ name: String) -> Bool {
+      guard !stringIsEmpty(name) else { return false }
+      var bytes = name.utf8.makeIterator()
+      while let byte = bytes.next() {
+        switch byte {
+        case 0...0x20, 0x22, 0x27, 0x2F, 0x3C...0x3E, 0x7F:
+          return false
+        case 0x80...0xFF:
+          // String supplies well-formed UTF-8. Decode only non-ASCII scalars.
+          let count = byte < 0xE0 ? 1 : (byte < 0xF0 ? 2 : 3)
+          var scalar = UInt32(byte & (0x3F >> count))
+          for _ in 0..<count {
+            guard let next = bytes.next() else { return false }
+            scalar = (scalar << 6) | UInt32(next & 0x3F)
+          }
+          if scalar <= 0x9F || (0xFDD0...0xFDEF).contains(scalar) || (scalar & 0xFFFF) >= 0xFFFE {
+            return false
+          }
+        default:
+          continue
+        }
+      }
+      return true
+    }
 
     /// ASCII-lowercases a string using raw UTF-8 bytes (WASM-safe; leaves non-ASCII bytes untouched).
     @usableFromInline
@@ -503,6 +547,7 @@ extension DOM {
 
     @discardableResult
     open func addingAttribute(_ key: String, _ value: String) -> Self {
+      guard Self.isValidAttributeName(key) else { return self }
       #if CLIENT
         if id >= 0 {
           setAttribute(key, value)
@@ -552,26 +597,7 @@ extension DOM {
     #if CLIENT
       public var innerHTML: String {
         get {
-          // Grow-and-retry via `writeStringGrowable`: at most two bridge calls
-          // instead of repeated exponential DOM serializations.
-          var capacity = 1024 * 16
-          while true {
-            let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
-            defer { buffer.deallocate() }
-            let len = element_getInnerHTML(id, buffer, Int32(capacity))
-            if len < -1 {
-              guard len > Int32.min else { return "" }
-              let needed = Int(-len)
-              if needed <= capacity { return "" }
-              capacity = needed
-              continue
-            }
-            let filled = Int(len)
-            if filled <= 0 { return "" }
-            return buffer.withMemoryRebound(to: UInt8.self, capacity: filled) { ptr in
-              String(decoding: UnsafeBufferPointer(start: ptr, count: filled), as: UTF8.self)
-            }
-          }
+          readBridgeString(initialCapacity: 16_384) { element_getInnerHTML(id, $0, $1) } ?? ""
         }
         set {
           var buffer = Array(newValue.utf8)
@@ -601,18 +627,7 @@ extension DOM {
 
       internal static func readNodeTextContent(id: Int32) -> String {
         guard id >= 0 else { return "" }
-        var capacity = 1024
-        while true {
-          var buffer = [UInt8](repeating: 0, count: capacity + 1)
-          let len = dom_getTextContent(id, &buffer, Int32(capacity))
-          if len >= 0 {
-            return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
-          }
-          guard len < -1, len > Int32.min else { return "" }
-          let needed = Int(-len) - 1 + 16
-          guard needed > capacity else { return "" }
-          capacity = needed
-        }
+        return readBridgeString(initialCapacity: 1024) { dom_getTextContent(id, $0, $1) } ?? ""
       }
 
       internal static func appendLiveFragmentHTML(id: Int32, to out: inout [UInt8]) {
@@ -631,27 +646,12 @@ extension DOM {
 
       public var outerHTML: String {
         guard id >= 0 else { return "" }
-        var capacity = 1024 * 16
-        while true {
-          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity + 1)
-          let len = element_getOuterHTML(id, buffer, Int32(capacity))
-          if len >= 0 {
-            let result = buffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) { ptr in
-              String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
-            }
-            buffer.deallocate()
-            return result
-          }
-          buffer.deallocate()
-          guard len < -1, len > Int32.min else { return "" }
-          let needed = Int(-len) - 1 + 16
-          guard needed > capacity else { return "" }
-          capacity = needed
-        }
+        return readBridgeString(initialCapacity: 16_384) { element_getOuterHTML(id, $0, $1) } ?? ""
       }
 
       @discardableResult
       open func setAttribute(_ name: String, _ value: String) -> Self {
+        guard Self.isValidAttributeName(name) else { return self }
         if id < 0 { return addingAttribute(name, value) }
         var nameBuffer = Array(name.utf8)
         nameBuffer.append(0)
@@ -795,28 +795,7 @@ extension DOM {
       open func scrollTo(x: Double, y: Double, behavior: Int32 = 0) { element_scrollTo(id, x, y, behavior) }
 
       public var tagName: String {
-        var capacity = 64
-        while true {
-          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
-          let len = element_getTagName(id, buffer, Int32(capacity))
-          if len >= 0 {
-            let count = Int(len)
-            if count == 0 {
-              buffer.deallocate()
-              return ""
-            }
-            let result = buffer.withMemoryRebound(to: UInt8.self, capacity: count) { ptr in
-              String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
-            }
-            buffer.deallocate()
-            return result
-          }
-          buffer.deallocate()
-          guard len < -1, len > Int32.min else { return "" }
-          let needed = Int(-len)
-          guard needed > capacity else { return "" }
-          capacity = needed
-        }
+        readBridgeString(initialCapacity: 64) { element_getTagName(id, $0, $1) } ?? ""
       }
 
       public func getAttribute(_ name: String) -> String? {
@@ -837,26 +816,9 @@ extension DOM {
           nameBufPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: nameBuffer.count) {
             pointer in
             let nameLen = Int32(nameBuffer.count - 1)
-            let initialSize = 1024 * 4
-            var currentBuffer = UnsafeMutablePointer<Int8>.allocate(capacity: initialSize + 1)
-            var len = element_getAttribute(id, pointer, nameLen, currentBuffer, Int32(initialSize))
-            if len < -1 {
-              currentBuffer.deallocate()
-              guard len > Int32.min else { return nil }
-              let neededSize = Int(-len) + 16
-              currentBuffer = UnsafeMutablePointer<Int8>.allocate(capacity: neededSize)
-              len = element_getAttribute(id, pointer, nameLen, currentBuffer, Int32(neededSize))
+            return readBridgeString(initialCapacity: 4096) {
+              element_getAttribute(id, pointer, nameLen, $0, $1)
             }
-            if len >= 0 {
-              let result = currentBuffer.withMemoryRebound(to: UInt8.self, capacity: Int(len)) {
-                ptr in
-                String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
-              }
-              currentBuffer.deallocate()
-              return result
-            }
-            currentBuffer.deallocate()
-            return nil
           }
         }
       }
@@ -939,12 +901,12 @@ extension DOM {
 
   @_extern(wasm, module: "env", name: "element_getInnerHTML")
   func element_getInnerHTML(
-    _ elementID: Int32, _ buffer: UnsafeMutablePointer<Int8>, _ bufferLen: Int32
+    _ elementID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
   ) -> Int32
 
   @_extern(wasm, module: "env", name: "element_getOuterHTML")
   func element_getOuterHTML(
-    _ elementID: Int32, _ buffer: UnsafeMutablePointer<Int8>, _ bufferLen: Int32
+    _ elementID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
   ) -> Int32
 
   @_extern(wasm, module: "env", name: "element_getTextContent")
@@ -983,7 +945,12 @@ extension DOM {
   @_extern(wasm, module: "env", name: "element_getAttribute")
   func element_getAttribute(
     _ elementID: Int32, _ namePointer: UnsafePointer<CChar>, _ nameLen: Int32,
-    _ buffer: UnsafeMutablePointer<Int8>, _ bufferLen: Int32
+    _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
+  ) -> Int32
+
+  @_extern(wasm, module: "env", name: "element_getAttributeNames")
+  func dom_getAttributeNames(
+    _ elementID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
   ) -> Int32
 
   @_extern(wasm, module: "env", name: "element_hasAttribute")
@@ -1059,7 +1026,7 @@ extension DOM {
   func element_getOffsetWidth(_ elementID: Int32) -> Double
 
   @_extern(wasm, module: "env", name: "element_getTagName")
-  func element_getTagName(_ elementID: Int32, _ buffer: UnsafeMutablePointer<Int8>, _ maxLen: Int32)
+  func element_getTagName(_ elementID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ maxLen: Int32)
     -> Int32
 
   @_extern(wasm, module: "env", name: "element_getIndeterminate")
@@ -1172,13 +1139,33 @@ public func escapeHTMLTextContent(_ value: String) -> String {
           }
         } else if let element = node as? DOM.Element {
           if element.id >= 0 {
-            out.append(contentsOf: element.outerHTML.utf8)
+            let tag = DOM.Element.effectiveTag(of: element)
+            guard DOM.Element.isValidTagName(tag) else { continue }
+            if stringEquals(tag, "script") || stringEquals(tag, "style") {
+              // The browser's outerHTML writes live raw text verbatim. Route
+              // the body through the same serializer as Swift-built nodes.
+              guard let names = readBridgeString(initialCapacity: 256, {
+                dom_getAttributeNames(element.id, $0, $1)
+              }) else { continue }
+              var attributes: [(String, String)] = []
+              for name in stringSplit(names, separator: " ") where DOM.Element.isValidAttributeName(name) {
+                if let value = element.getAttribute(name) { attributes.append((name, value)) }
+              }
+              let snapshot = DOM.Element(
+                ns: .html, tag: tag, attributes: attributes, children: [DOM.Text(element.innerHTML)]
+              )
+              stack.append(.node(snapshot, packed: parentPacked, preserveWhitespace: parentPreserve))
+            } else {
+              out.append(contentsOf: element.outerHTML.utf8)
+            }
             continue
           }
           let effectiveTag = element.tag
+          guard !stringIsEmpty(effectiveTag) else { continue }
           out.append(60)  // '<'
           out.append(contentsOf: effectiveTag.utf8)
           for attr in DOM.Element.normalizedAttributes(element.attributes, ns: element.ns) {
+            guard DOM.Element.isValidAttributeName(attr.0) else { continue }
             out.append(32)  // ' '
             out.append(contentsOf: attr.0.utf8)
             out.append(61)  // '='
@@ -1186,7 +1173,11 @@ public func escapeHTMLTextContent(_ value: String) -> String {
             appendEscapedHTMLBytes(attr.1, quotes: true, to: &out)
             out.append(34)  // '"'
           }
-          if element.selfClosing {
+          if let body = element.sanitizedRawText() {
+            out.append(62)
+            out.append(contentsOf: body.utf8)
+            stack.append(.closeTag(effectiveTag))
+          } else if element.selfClosing {
             out.append(47)  // '/'
             out.append(62)  // '>'
           } else {
@@ -1250,7 +1241,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
         } else if let comment = node as? DOM.Comment, comment.id >= 0 {
           let content = DOM.Element.readNodeTextContent(id: comment.id)
           out.append(contentsOf: [60, 33, 45, 45])  // <!--
-          out.append(contentsOf: content.utf8)
+          out.append(contentsOf: DOM.Comment.sanitizeHTMLComment(content).utf8)
           out.append(contentsOf: [45, 45, 62])  // -->
         } else {
           let rendered = node.render(indent: 0)

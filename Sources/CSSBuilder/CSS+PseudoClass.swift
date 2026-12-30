@@ -75,7 +75,7 @@ import WebTypes
         case .has(let selector): return ":has(\(selector))"
         case .not(let selector): return ":not(\(selector))"
         case .is(let selector): return ":is(\(selector))"
-        case .dir(let direction): return ":dir(\(direction))"
+        case .dir(let direction): return ":dir(\(escapeCSSIdent(direction)))"
         }
       }
 
@@ -168,7 +168,7 @@ import WebTypes
         case .has(let selector): return ":has(\(selector))"
         case .not(let selector): return ":not(\(selector))"
         case .is(let selector): return ":is(\(selector))"
-        case .dir(let direction): return ":dir(\(direction))"
+        case .dir(let direction): return ":dir(\(escapeCSSIdent(direction)))"
         }
       }
 

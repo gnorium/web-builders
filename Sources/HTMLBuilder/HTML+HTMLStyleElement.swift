@@ -6,15 +6,17 @@ import WebTypes
 
 extension HTML {
   public class HTMLStyleElement: HTMLElement {
-    public init(_ text: String? = nil) {
+    public init(_ text: String?) {
       super.init("style") {
-        if let text = text { return [DOM.Text(styleSafeCSS(text), isRaw: true)] }
-        return []
+        if let text { DOM.Text(text) }
       }
     }
 
-    public init(@CSSBuilder content: () -> [CSSOM.CSSRule]) {
-      super.init("style") { [DOM.Text(styleSafeCSS(Self.renderRules(content())), isRaw: true)] }
+    public init(@CSSBuilder content: () -> [CSSOM.CSSRule] = { [] }) {
+      let rendered = Self.renderRules(content())
+      super.init("style") {
+        if !stringIsEmpty(rendered) { DOM.Text(rendered) }
+      }
     }
 
     private static func renderRules(_ rules: [CSSOM.CSSRule]) -> String {
@@ -29,43 +31,20 @@ extension HTML {
       return css.build()
     }
 
-    private static func sanitizeStyleNodes(_ nodes: [DOM.Node]) -> [DOM.Node] {
-      var out: [DOM.Node] = []
-      var pending = StringBuffer()
-      var hasPending = false
-      func flush() {
-        guard hasPending else { return }
-        out.append(DOM.Text(styleSafeCSS(pending.build()), isRaw: true))
-        pending = StringBuffer()
-        hasPending = false
-      }
-      func visit(_ list: [DOM.Node]) {
-        for node in list {
-          if let text = node as? DOM.Text {
-            pending.append(text.content)
-            hasPending = true
-          } else if let fragment = node as? DOM.DocumentFragment {
-            visit(fragment.children)
-          } else {
-            flush()
-            out.append(node)
-          }
-        }
-      }
-      visit(nodes)
-      flush()
-      return out
+    @_disfavoredOverload
+    public init(@RawTextBuilder content: () -> [DOM.Node]) {
+      super.init("style", content: content)
     }
 
-    public override func callAsFunction(@HTMLBuilder content: () -> [DOM.Node]) -> Self {
-      self.children = Self.sanitizeStyleNodes(content())
+    public override func callAsFunction(@RawTextBuilder content: () -> [DOM.Node]) -> Self {
+      children = content()
       return self
     }
 
     public override init(id: Int32) {
       super.init(id: id)
     }
-  }  
+  }
 }
 extension HTML.HTMLStyleElement {
   public func media(_ value: String) -> Self { addingAttribute("media", value) }
@@ -74,5 +53,10 @@ extension HTML.HTMLStyleElement {
 
 public func style(_ text: String? = nil) -> HTML.HTMLStyleElement { HTML.HTMLStyleElement(text) }
 public func style(@CSSBuilder content: () -> [CSSOM.CSSRule]) -> HTML.HTMLStyleElement {
+  HTML.HTMLStyleElement(content: content)
+}
+
+@_disfavoredOverload
+public func style(@RawTextBuilder content: () -> [DOM.Node]) -> HTML.HTMLStyleElement {
   HTML.HTMLStyleElement(content: content)
 }

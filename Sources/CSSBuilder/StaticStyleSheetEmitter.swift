@@ -7,6 +7,10 @@
   /// can share the same logic without repeating file I/O. `publicDirectory` is
   /// configurable per project.
   public enum StaticStyleSheetEmitter {
+    public enum EmissionError: Error, Equatable {
+      case invalidOwner(String)
+    }
+
     /// An isolated stylesheet emission session bound to one output directory.
     /// Paths written during this session are recorded solely on this handle,
     /// and `finish` waits for all in-flight operations started on it.
@@ -157,9 +161,22 @@
     /// The stable path is cache-busted by the project's `VersionedAssetURLRegistry`.
     @discardableResult
     public static func emit(owner: String, css: String, publicDirectory: String) throws -> String {
-      let directory = URL(fileURLWithPath: publicDirectory).appendingPathComponent("style-sheets")
+      guard !owner.isEmpty, owner != ".", !owner.contains(".."),
+        owner.utf8.allSatisfy({ byte in
+          switch byte {
+          case 48...57, 65...90, 97...122, 45, 46, 95: return true
+          default: return false
+          }
+        })
+      else { throw EmissionError.invalidOwner(owner) }
+
+      let directory = URL(fileURLWithPath: publicDirectory)
+        .appendingPathComponent("style-sheets", isDirectory: true).standardizedFileURL
+      let destination = directory.appendingPathComponent("\(owner).css", isDirectory: false).standardizedFileURL
+      guard destination.path.hasPrefix("\(directory.path)/") else {
+        throw EmissionError.invalidOwner(owner)
+      }
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      let destination = directory.appendingPathComponent("\(owner).css")
       try Data(css.utf8).write(to: destination, options: .atomic)
       return "style-sheets/\(owner).css"
     }

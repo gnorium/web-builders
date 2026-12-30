@@ -166,7 +166,12 @@ extension CSSOM {
     }
 
     public override func deepCopy() -> CSSOM.CSSRule {
-      let copy = CSSOM.CSSStyleRule(selectorText, style: style, isPrefixed: isPrefixed)
+      copy(replacingSelectorWith: selectorText)
+    }
+
+    /// Change only this selector, preserving the cascade slots of its descendants.
+    package func copy(replacingSelectorWith selector: String) -> CSSOM.CSSStyleRule {
+      let copy = CSSOM.CSSStyleRule(selector, style: style, isPrefixed: isPrefixed)
       copy.slottedNestedRules = remapSlots { $0.deepCopy() }
       return copy
     }
