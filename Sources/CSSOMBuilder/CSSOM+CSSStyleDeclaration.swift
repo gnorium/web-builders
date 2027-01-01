@@ -1,6 +1,20 @@
 import EmbeddedSwiftUtilities
 import WebTypes
 
+public enum CSSOMPropertyMutationError: Error, Sendable, Equatable {
+  case unexpandableShorthand(shorthand: String, value: String, removedProperty: String)
+
+  public static func == (lhs: CSSOMPropertyMutationError, rhs: CSSOMPropertyMutationError) -> Bool {
+    switch (lhs, rhs) {
+    case (
+      .unexpandableShorthand(let ls, let lv, let lr),
+      .unexpandableShorthand(let rs, let rv, let rr)
+    ):
+      return stringEquals(ls, rs) && stringEquals(lv, rv) && stringEquals(lr, rr)
+    }
+  }
+}
+
 /// https://drafts.csswg.org/cssom/#the-cssstyledeclaration-interface
 extension CSSOM {
   /// One entry in a declaration block's source-ordered stream, keeping
@@ -34,8 +48,9 @@ extension CSSOM {
     private var effectiveMap: [[UInt8]: EffectiveValue] = [:]
 
     /// Nested rules captured when a declaration-context `@CSSBuilder` block
-    /// contains nested rules. Setting this replaces only the `.nestedRule`
-    /// items inside `items` and leaves declarations untouched.
+    /// contains nested rules. Setting this preserves existing nested-rule
+    /// positions relative to declarations and appends genuinely new trailing
+    /// entries at the end.
     public var nestedRules: [CSSOM.CSSRule] {
       get {
         var result: [CSSOM.CSSRule] = []
@@ -47,13 +62,37 @@ extension CSSOM {
         return result
       }
       set {
-        items.removeAll { item in
-          if case .nestedRule = item { return true }
-          return false
+        var declarations: [CSSOM.StyleItem] = []
+        var oldSlotted: [(slot: Int, rule: CSSOM.CSSRule)] = []
+        declarations.reserveCapacity(entries.count)
+        for item in items {
+          switch item {
+          case .declaration:
+            declarations.append(item)
+          case .nestedRule(let rule):
+            oldSlotted.append((declarations.count, rule))
+          }
         }
-        for rule in newValue {
-          items.append(.nestedRule(rule))
+        let assigned = CSSOM.assignNestedRuleSlots(
+          old: oldSlotted,
+          new: newValue,
+          endSlot: declarations.count
+        )
+        var rebuilt: [CSSOM.StyleItem] = []
+        rebuilt.reserveCapacity(declarations.count + assigned.count)
+        var ruleIndex = 0
+        for declIndex in 0..<declarations.count {
+          while ruleIndex < assigned.count && assigned[ruleIndex].slot <= declIndex {
+            rebuilt.append(.nestedRule(assigned[ruleIndex].rule))
+            ruleIndex += 1
+          }
+          rebuilt.append(declarations[declIndex])
         }
+        while ruleIndex < assigned.count {
+          rebuilt.append(.nestedRule(assigned[ruleIndex].rule))
+          ruleIndex += 1
+        }
+        items = rebuilt
       }
     }
 
@@ -134,6 +173,58 @@ extension CSSOM {
       items.append(.nestedRule(rule))
     }
 
+    /// Inserts a nested rule at `index` in `items` (`0...items.count`) without
+    /// disturbing existing declarations or nested rules.
+    public func insertNestedRule(_ rule: CSSOM.CSSRule, atItemIndex index: Int)
+      throws(CSSOMIndexError)
+    {
+      guard index >= 0 && index <= items.count else {
+        throw CSSOMIndexError.indexOutOfBounds(index: index, count: items.count)
+      }
+      items.insert(.nestedRule(rule), at: index)
+    }
+
+    /// Removes and returns the nested rule at `index` in `nestedRules` without
+    /// moving any remaining nested rules.
+    @discardableResult
+    public func removeNestedRule(at index: Int) throws(CSSOMIndexError) -> CSSOM.CSSRule {
+      var nestedCount = 0
+      var targetItemIndex: Int? = nil
+      for i in 0..<items.count {
+        if case .nestedRule = items[i] {
+          if nestedCount == index {
+            targetItemIndex = i
+          }
+          nestedCount += 1
+        }
+      }
+      guard index >= 0, let itemIdx = targetItemIndex else {
+        throw CSSOMIndexError.indexOutOfBounds(index: index, count: nestedCount)
+      }
+      if case .nestedRule(let removed) = items.remove(at: itemIdx) {
+        return removed
+      }
+      throw CSSOMIndexError.indexOutOfBounds(index: index, count: nestedCount)
+    }
+
+    internal func renumberOrderIDs() {
+      var updated: [OrderedDeclaration] = []
+      updated.reserveCapacity(entries.count)
+      for i in 0..<entries.count {
+        let e = entries[i]
+        updated.append(
+          OrderedDeclaration(
+            orderID: i,
+            property: e.property,
+            value: e.value,
+            isImportant: e.isImportant
+          )
+        )
+      }
+      entries = updated
+      nextOrderID = entries.count
+    }
+
     private func rebuildEffectiveIndexIfNeeded() {
       guard effectiveDirty else { return }
       effectiveMap.removeAll(keepingCapacity: true)
@@ -200,11 +291,15 @@ extension CSSOM {
       }
 
       if !allPresent {
-        // Return direct entry only if no longhand had conflicting importance or value override.
+        // Return direct entry only when no longhand has conflicting importance
+        // or a concrete value override (e.g. a pending-substitution `var(...)`
+        // shorthand whose longhands were all cleared to empty strings).
         if let direct = effectiveMap[Array(name.utf8)] {
           for lh in longhands {
-            if let eff = effectiveMap[Array(lh.utf8)], eff.important != direct.important {
-              return nil
+            if let eff = effectiveMap[Array(lh.utf8)] {
+              if eff.important != direct.important || !stringIsEmpty(eff.value) {
+                return nil
+              }
             }
           }
           return (direct.value, direct.important)
@@ -231,9 +326,6 @@ extension CSSOM {
 
       if let serialized = Self.serializeShorthand(name, longhandValues: values) {
         return (serialized, important)
-      }
-      if let direct = effectiveMap[Array(name.utf8)], direct.important == important {
-        return (direct.value, important)
       }
       return nil
     }
@@ -283,15 +375,15 @@ extension CSSOM {
       effectiveDirty = true
     }
 
-    open func removeProperty(_ property: String) -> String {
-      let name = Self.normalizePropertyName(property)
-      let priorValue = getPropertyValue(name)
+    private func stageRemoval(of name: String)
+      -> (remaining: [OrderedDeclaration], stream: [StyleItem], error: CSSOMPropertyMutationError?)
+    {
       let targets = Self.shorthandLonghands(name) ?? [name]
       func covers(_ property: String) -> Bool {
         targets.contains { stringEquals($0, property) }
       }
 
-      // Rewrite the source stream, including overridden declarations. A
+      // Stage the source-stream rewrite, including overridden declarations. A
       // surviving sibling keeps the shorthand's order ID so nested rules
       // slotted on either side of it stay in place.
       var remaining: [OrderedDeclaration] = []
@@ -307,22 +399,60 @@ extension CSSOM {
         let entry = entries[index]
         index += 1
         if stringEquals(property, name) || covers(property) { continue }
-        guard let longhands = Self.shorthandLonghands(property), longhands.contains(where: covers) else {
+        guard let longhands = Self.shorthandLonghands(property), longhands.contains(where: covers)
+        else {
           remaining.append(entry)
           stream.append(item)
           continue
         }
         if longhands.allSatisfy(covers) { continue }
-        guard let expanded = Self.expandShorthand(property, value, preserveVariables: true) else { continue }
+        guard let expanded = Self.expandShorthand(property, value, preserveVariables: true) else {
+          return (
+            remaining: [],
+            stream: [],
+            error: .unexpandableShorthand(shorthand: property, value: value, removedProperty: name)
+          )
+        }
         for (sibling, component) in expanded where !covers(sibling) {
-          remaining.append(OrderedDeclaration(
-            orderID: entry.orderID, property: sibling, value: component, isImportant: important
-          ))
+          remaining.append(
+            OrderedDeclaration(
+              orderID: entry.orderID, property: sibling, value: component, isImportant: important
+            ))
           stream.append(.declaration(property: sibling, value: component, isImportant: important))
         }
       }
-      entries = remaining
-      items = stream
+      return (remaining: remaining, stream: stream, error: nil)
+    }
+
+    /// Removes `property`, staging partial shorthand rewrites atomically.
+    /// If an overlapping shorthand cannot be expanded to preserve its surviving
+    /// sibling longhands, the declaration block is left unchanged and an error
+    /// is thrown.
+    @discardableResult
+    public func removePropertyChecked(_ property: String) throws(CSSOMPropertyMutationError)
+      -> String
+    {
+      let name = Self.normalizePropertyName(property)
+      let priorValue = getPropertyValue(name)
+      let staged = stageRemoval(of: name)
+      if let error = staged.error {
+        throw error
+      }
+      entries = staged.remaining
+      items = staged.stream
+      effectiveDirty = true
+      return priorValue
+    }
+
+    open func removeProperty(_ property: String) -> String {
+      let name = Self.normalizePropertyName(property)
+      let priorValue = getPropertyValue(name)
+      let staged = stageRemoval(of: name)
+      if let _ = staged.error {
+        return ""
+      }
+      entries = staged.remaining
+      items = staged.stream
       effectiveDirty = true
       return priorValue
     }
@@ -566,21 +696,66 @@ extension CSSOM {
       return false
     }
 
-    private static func isUnsignedNumberToken(_ token: String) -> Bool {
+    private enum CSSNumberKind {
+      case zero
+      case positive
+      case negative
+    }
+
+    /// Parses a CSS Syntax Level 3 `<number-token>`:
+    /// `[+-]? ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) ([eE] [+-]? [0-9]+)?`
+    private static func parseCSSNumberToken(_ token: String) -> CSSNumberKind? {
       let bytes = Array(token.utf8)
-      guard !bytes.isEmpty else { return false }
-      var sawDigit = false
-      var sawDot = false
-      for b in bytes {
-        if b >= 0x30 && b <= 0x39 {
-          sawDigit = true
-        } else if b == 0x2E && !sawDot {
-          sawDot = true
-        } else {
-          return false
-        }
+      guard !bytes.isEmpty else { return nil }
+      var i = 0
+      var isNegative = false
+      if bytes[i] == 0x2B {  // '+'
+        i += 1
+      } else if bytes[i] == 0x2D {  // '-'
+        isNegative = true
+        i += 1
       }
-      return sawDigit
+      guard i < bytes.count else { return nil }
+
+      var sawMantissaDigit = false
+      var sawNonZeroMantissaDigit = false
+
+      while i < bytes.count && bytes[i] >= 0x30 && bytes[i] <= 0x39 {
+        sawMantissaDigit = true
+        if bytes[i] != 0x30 { sawNonZeroMantissaDigit = true }
+        i += 1
+      }
+
+      if i < bytes.count && bytes[i] == 0x2E {  // '.'
+        i += 1
+        var sawFractionDigit = false
+        while i < bytes.count && bytes[i] >= 0x30 && bytes[i] <= 0x39 {
+          sawFractionDigit = true
+          sawMantissaDigit = true
+          if bytes[i] != 0x30 { sawNonZeroMantissaDigit = true }
+          i += 1
+        }
+        guard sawFractionDigit else { return nil }
+      }
+
+      guard sawMantissaDigit else { return nil }
+
+      if i < bytes.count && (bytes[i] == 0x65 || bytes[i] == 0x45) {  // 'e' or 'E'
+        i += 1
+        if i < bytes.count && (bytes[i] == 0x2B || bytes[i] == 0x2D) {
+          i += 1
+        }
+        var sawExponentDigit = false
+        while i < bytes.count && bytes[i] >= 0x30 && bytes[i] <= 0x39 {
+          sawExponentDigit = true
+          i += 1
+        }
+        guard sawExponentDigit else { return nil }
+      }
+
+      guard i == bytes.count else { return nil }
+      if !sawNonZeroMantissaDigit { return .zero }
+      return isNegative ? .negative : .positive
     }
 
     private static func parseLineShorthand(_ tokens: [String]) -> (width: String, style: String, color: String)? {
@@ -703,21 +878,47 @@ extension CSSOM {
           if stringEquals(lower, "auto") {
             return [("flex-grow", "1"), ("flex-shrink", "1"), ("flex-basis", "auto")]
           }
-          if isUnsignedNumberToken(tokens[0]) {
-            return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", "0%")]
+          if let kind = parseCSSNumberToken(tokens[0]) {
+            switch kind {
+            case .zero, .positive:
+              return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", "0%")]
+            case .negative:
+              return nil
+            }
           }
           return [("flex-grow", "1"), ("flex-shrink", "1"), ("flex-basis", tokens[0])]
         }
         if tokens.count == 2 {
-          guard isUnsignedNumberToken(tokens[0]) else { return nil }
-          if isUnsignedNumberToken(tokens[1]) {
+          switch (parseCSSNumberToken(tokens[0]), parseCSSNumberToken(tokens[1])) {
+          case (.some(.negative), _), (_, .some(.negative)):
+            return nil
+          case (.some(_), .some(_)):
             return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", "0%")]
+          case (.some(_), .none):
+            return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", tokens[1])]
+          case (.none, .some(_)):
+            return [("flex-grow", tokens[1]), ("flex-shrink", "1"), ("flex-basis", tokens[0])]
+          case (.none, .none):
+            return nil
           }
-          return [("flex-grow", tokens[0]), ("flex-shrink", "1"), ("flex-basis", tokens[1])]
         }
         if tokens.count == 3 {
-          guard isUnsignedNumberToken(tokens[0]), isUnsignedNumberToken(tokens[1]) else { return nil }
-          return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", tokens[2])]
+          let n0 = parseCSSNumberToken(tokens[0])
+          let n1 = parseCSSNumberToken(tokens[1])
+          let n2 = parseCSSNumberToken(tokens[2])
+          switch (n0, n1, n2) {
+          case (.some(.negative), _, _), (_, .some(.negative), _), (_, _, .some(.negative)):
+            return nil
+          case (.some(_), .some(_), .some(.positive)):
+            // A non-zero unitless number is not a valid `<'flex-basis'>`.
+            return nil
+          case (.some(_), .some(_), _):
+            return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", tokens[2])]
+          case (.none, .some(_), .some(_)):
+            return [("flex-grow", tokens[1]), ("flex-shrink", tokens[2]), ("flex-basis", tokens[0])]
+          default:
+            return nil
+          }
         }
         return nil
       }
@@ -725,26 +926,66 @@ extension CSSOM {
       return nil
     }
 
+    private static func serializeFourSide(_ v: [String]) -> String {
+      let top = v[0]
+      let right = v[1]
+      let bottom = v[2]
+      let left = v[3]
+      if stringEquals(top, right) && stringEquals(right, bottom) && stringEquals(bottom, left) {
+        return top
+      }
+      if stringEquals(top, bottom) && stringEquals(right, left) {
+        return "\(top) \(right)"
+      }
+      if stringEquals(right, left) {
+        return "\(top) \(right) \(bottom)"
+      }
+      return "\(top) \(right) \(bottom) \(left)"
+    }
+
     private static func serializeShorthand(_ name: String, longhandValues v: [String]) -> String? {
+      if v.isEmpty { return nil }
+      var anyCSSWide = false
+      var allIdentical = true
+      for i in 0..<v.count {
+        if isCSSWideKeyword(v[i]) { anyCSSWide = true }
+        if i > 0 && !stringEquals(v[i], v[0]) { allIdentical = false }
+      }
+      if anyCSSWide {
+        return allIdentical ? CSSOM.asciiLowercased(v[0]) : nil
+      }
+
       if (stringEquals(name, "margin") || stringEquals(name, "padding")
         || stringEquals(name, "border-width") || stringEquals(name, "border-style")
         || stringEquals(name, "border-color") || stringEquals(name, "inset"))
         && v.count == 4
       {
-        let top = v[0]
-        let right = v[1]
-        let bottom = v[2]
-        let left = v[3]
-        if stringEquals(top, right) && stringEquals(right, bottom) && stringEquals(bottom, left) {
-          return top
+        return serializeFourSide(v)
+      }
+
+      if stringEquals(name, "border-radius") && v.count == 4 {
+        var horiz: [String] = []
+        var vert: [String] = []
+        horiz.reserveCapacity(4)
+        vert.reserveCapacity(4)
+        var allCircular = true
+        for corner in v {
+          let parts = splitCSSValueTokens(corner)
+          if parts.count == 1 && !stringEquals(parts[0], "/") {
+            horiz.append(parts[0])
+            vert.append(parts[0])
+          } else if parts.count == 2 && !stringEquals(parts[0], "/") && !stringEquals(parts[1], "/")
+          {
+            horiz.append(parts[0])
+            vert.append(parts[1])
+            if !stringEquals(parts[0], parts[1]) { allCircular = false }
+          } else {
+            return nil
+          }
         }
-        if stringEquals(top, bottom) && stringEquals(right, left) {
-          return "\(top) \(right)"
-        }
-        if stringEquals(right, left) {
-          return "\(top) \(right) \(bottom)"
-        }
-        return "\(top) \(right) \(bottom) \(left)"
+        let hStr = serializeFourSide(horiz)
+        if allCircular { return hStr }
+        return "\(hStr) / \(serializeFourSide(vert))"
       }
 
       if (stringEquals(name, "margin-block") || stringEquals(name, "margin-inline")

@@ -143,4 +143,235 @@ final class CSSCascadeTests: XCTestCase {
     XCTAssertEqual(style.getPropertyValue("row-gap"), "var(--row)")
     XCTAssertEqual(style.getPropertyValue("overflow-x"), "")
   }
+
+  func testMutatingNestedRulesPreservesInterleavedDeclarationPositions() throws {
+    let rule = selector(".card") {
+      color("red")
+      media("print") {
+        color("blue")
+      }
+      color("green")
+    }
+    let appended = selector("&:hover") {
+      color("purple")
+    }
+    rule.nestedRules.append(appended)
+
+    XCTAssertEqual(
+      rule.cssText,
+      """
+      .card {
+        color: red;
+      }
+
+      @media print {
+        .card {
+          color: blue;
+        }
+      }
+
+      .card {
+        color: green;
+      }
+
+      .card:hover {
+        color: purple;
+      }
+      """
+    )
+
+    // In-place replacement keeps the replaced nested rule's cascade slot.
+    let replacement = media("screen") {
+      color("orange")
+    }
+    rule.nestedRules[0] = replacement
+    XCTAssertEqual(
+      rule.cssText,
+      """
+      .card {
+        color: red;
+      }
+
+      @media screen {
+        .card {
+          color: orange;
+        }
+      }
+
+      .card {
+        color: green;
+      }
+
+      .card:hover {
+        color: purple;
+      }
+      """
+    )
+
+    // Removing the first nested rule keeps the trailing nested rule after `color: green`.
+    let removed = try rule.removeNestedRule(at: 0)
+    XCTAssertTrue(removed === replacement)
+    XCTAssertEqual(
+      rule.cssText,
+      """
+      .card {
+        color: red;
+        color: green;
+      }
+
+      .card:hover {
+        color: purple;
+      }
+      """
+    )
+
+    // Position-aware insertion places a rule at an exact cascade slot.
+    let inserted = media("print") {
+      color("navy")
+    }
+    try rule.insertNestedRule(inserted, atItemIndex: 1)
+    XCTAssertEqual(
+      rule.cssText,
+      """
+      .card {
+        color: red;
+      }
+
+      @media print {
+        .card {
+          color: navy;
+        }
+      }
+
+      .card {
+        color: green;
+      }
+
+      .card:hover {
+        color: purple;
+      }
+      """
+    )
+
+    XCTAssertThrowsError(try rule.insertNestedRule(appended, atItemIndex: -1)) { error in
+      XCTAssertEqual(error as? CSSOMIndexError, .indexOutOfBounds(index: -1, count: 4))
+    }
+    XCTAssertThrowsError(try rule.removeNestedRule(at: 5)) { error in
+      XCTAssertEqual(error as? CSSOMIndexError, .indexOutOfBounds(index: 5, count: 2))
+    }
+
+    // Declaration-level nestedRules mutation preserves slots as well.
+    let decl = CSSOM.CSSStyleDeclaration()
+    decl.appendProperty("color", "red")
+    let printMedia = media("print") { color("blue") }
+    decl.appendNestedRule(printMedia)
+    decl.appendProperty("color", "green")
+    decl.nestedRules.append(selector("&:focus") { color("teal") })
+    XCTAssertEqual(
+      CSSOM.CSSStyleRule(".box", style: decl).cssText,
+      """
+      .box {
+        color: red;
+      }
+
+      @media print {
+        .box {
+          color: blue;
+        }
+      }
+
+      .box {
+        color: green;
+      }
+
+      .box:focus {
+        color: teal;
+      }
+      """
+    )
+
+    let beforeFirst = selector("&.lead") { color("black") }
+    try decl.insertNestedRule(beforeFirst, atItemIndex: 0)
+    XCTAssertEqual(decl.items.count, 5)
+    let removedFromDecl = try decl.removeNestedRule(at: 1)
+    XCTAssertTrue(removedFromDecl === printMedia)
+    XCTAssertEqual(decl.nestedRules.count, 2)
+  }
+
+  func testShorthandGetterReturnsEmptyWhenLonghandOverridePreventsUniformSerialization() {
+    let borderDecl = CSSOM.CSSStyleDeclaration()
+    borderDecl.appendProperty("border", "1px solid red")
+    XCTAssertEqual(borderDecl.getPropertyValue("border"), "1px solid red")
+
+    borderDecl.appendProperty("border-left-color", "blue")
+    XCTAssertEqual(borderDecl.getPropertyValue("border"), "")
+    XCTAssertEqual(borderDecl.getPropertyPriority("border"), "")
+    XCTAssertEqual(borderDecl.getPropertyValue("border-left-color"), "blue")
+    XCTAssertEqual(borderDecl.getPropertyValue("border-right-color"), "red")
+
+    // Restoring uniform longhands allows shorthand reconstruction again.
+    borderDecl.appendProperty("border-left-color", "red")
+    XCTAssertEqual(borderDecl.getPropertyValue("border"), "1px solid red")
+
+    // Overriding a pending-substitution variable shorthand clears the stale shorthand value.
+    let varDecl = CSSOM.CSSStyleDeclaration()
+    varDecl.appendProperty("margin", "var(--gap)")
+    XCTAssertEqual(varDecl.getPropertyValue("margin"), "var(--gap)")
+    varDecl.appendProperty("margin-left", "8px")
+    XCTAssertEqual(varDecl.getPropertyValue("margin"), "")
+    XCTAssertEqual(varDecl.getPropertyValue("margin-left"), "8px")
+
+    // Mixing CSS-wide keywords with concrete longhands cannot serialize as a shorthand.
+    let mixedKeyword = CSSOM.CSSStyleDeclaration()
+    mixedKeyword.appendProperty("margin", "10px")
+    mixedKeyword.appendProperty("margin-left", "inherit")
+    XCTAssertEqual(mixedKeyword.getPropertyValue("margin"), "")
+
+    // Border-radius longhand override updates serialized shorthand instead of returning stale input.
+    let radiusDecl = CSSOM.CSSStyleDeclaration()
+    radiusDecl.appendProperty("border-radius", "4px 8px")
+    radiusDecl.appendProperty("border-top-left-radius", "12px")
+    XCTAssertEqual(radiusDecl.getPropertyValue("border-radius"), "12px 8px 4px 8px")
+  }
+
+  func testFlexExponentShorthandPartialRemovalAndCheckedFailurePreservation() throws {
+    let style = CSSOM.CSSStyleDeclaration()
+    style.append(flex(1e-7, 1.0, px(20)))
+    XCTAssertEqual(style.getPropertyValue("flex-grow"), "1e-7")
+    XCTAssertEqual(style.getPropertyValue("flex-shrink"), "1")
+    XCTAssertEqual(style.getPropertyValue("flex-basis"), "20px")
+
+    let removedBasis = try style.removePropertyChecked("flex-basis")
+    XCTAssertEqual(removedBasis, "20px")
+    XCTAssertEqual(style.cssText, "flex-grow: 1e-7; flex-shrink: 1;")
+    XCTAssertEqual(style.getPropertyValue("flex-grow"), "1e-7")
+    XCTAssertEqual(style.getPropertyValue("flex-shrink"), "1")
+    XCTAssertEqual(style.getPropertyValue("flex-basis"), "")
+
+    // Signed positive exponent and fractional exponents also expand cleanly.
+    let signedStyle = CSSOM.CSSStyleDeclaration()
+    signedStyle.appendProperty("flex", "+1.5E-2 .5e+1 10%")
+    XCTAssertEqual(signedStyle.removeProperty("flex-shrink"), ".5e+1")
+    XCTAssertEqual(signedStyle.cssText, "flex-grow: +1.5E-2; flex-basis: 10%;")
+
+    // Negative flex factors are invalid and never silently deleted on partial removal.
+    let invalidFlex = CSSOM.CSSStyleDeclaration()
+    invalidFlex.appendProperty("flex", "-1e-7 1 20px")
+    invalidFlex.appendProperty("color", "red")
+    XCTAssertThrowsError(try invalidFlex.removePropertyChecked("flex-basis")) { error in
+      XCTAssertEqual(
+        error as? CSSOMPropertyMutationError,
+        .unexpandableShorthand(shorthand: "flex", value: "-1e-7 1 20px", removedProperty: "flex-basis")
+      )
+    }
+    XCTAssertEqual(invalidFlex.cssText, "flex: -1e-7 1 20px; color: red;")
+
+    // Non-throwing removeProperty preserves the original declaration when expansion fails.
+    XCTAssertEqual(invalidFlex.removeProperty("flex-basis"), "")
+    XCTAssertEqual(invalidFlex.cssText, "flex: -1e-7 1 20px; color: red;")
+
+    // Full shorthand removal still succeeds without needing expansion.
+    _ = try invalidFlex.removePropertyChecked("flex")
+    XCTAssertEqual(invalidFlex.cssText, "color: red;")
+  }
 }

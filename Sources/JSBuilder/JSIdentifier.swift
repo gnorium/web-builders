@@ -39,7 +39,7 @@ public struct JSIdentifier: JSValue, JSContent {
     if case .identifier(let name) = expr {
       return .call(name, args)
     }
-    return .call(expr.build(), args)
+    return .callExpression(expr, args)
   }
 
   /// Variadic call helper for cleaner syntax

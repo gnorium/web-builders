@@ -9,6 +9,7 @@ public protocol HTMLElementBuildable {
   var attributes: [(String, String)] { get }
   func addingAttribute(_ key: String, _ value: String) -> Self
   func removingAttribute(_ key: String) -> Self
+  func currentAttributeValue(_ name: String) -> String?
 }
 
 private func isHTMLASCIIWhitespace(_ byte: UInt8) -> Bool {
@@ -309,6 +310,10 @@ private func inferredStyleSheetOwner(from sourceFileID: String) -> String {
 /// Colliding modifiers (style, class, id) are intentionally omitted here and
 /// provided by concrete extensions to resolve modular ambiguity.
 extension HTMLElementBuildable {
+  public func currentAttributeValue(_ name: String) -> String? {
+    htmlAttributeValue(name, in: attributes)
+  }
+
   // MARK: - Core Style & Identity
   public func `class`(_ value: String) -> Self {
     addingAttribute("class", value)
@@ -334,7 +339,7 @@ extension HTMLElementBuildable {
       } else {
         let (inline, _) = processStyleBlock(
           cssItems: rules(), prefix: true,
-          className: htmlAttributeValue("class", in: attributes) ?? "",
+          className: currentAttributeValue("class") ?? "",
           existingStyle: nil, styleSheet: owner)
         precondition(inline.isEmpty, "Use .style for inline declarations in \(sourceFileID)")
       }
@@ -351,8 +356,8 @@ extension HTMLElementBuildable {
     let (inlineStyle, _) = processStyleBlock(
       cssItems: cssItems,
       prefix: prefix,
-      className: htmlAttributeValue("class", in: attributes) ?? "",
-      existingStyle: htmlAttributeValue("style", in: attributes),
+      className: currentAttributeValue("class") ?? "",
+      existingStyle: currentAttributeValue("style"),
       styleSheet: inferredStyleSheetOwner(from: sourceFileID)
     )
     return stringIsEmpty(inlineStyle) ? self : addingAttribute("style", inlineStyle)

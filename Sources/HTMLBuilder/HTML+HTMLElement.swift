@@ -8,11 +8,25 @@ extension HTML {
   public init(
     _ name: String, selfClosing: Bool = false, @HTMLBuilder content: () -> [DOM.Node] = { [] }
   ) {
-    super.init(ns: .html, tag: name, children: content(), selfClosing: selfClosing, inline: false)
+    let isVoid = DOM.Element.isHTMLVoidTag(name)
+    super.init(
+      ns: .html,
+      tag: name,
+      children: isVoid ? [] : content(),
+      selfClosing: isVoid,
+      inline: false
+    )
   }
 
   public init(_ name: String, inline: Bool, @HTMLBuilder content: () -> [DOM.Node] = { [] }) {
-    super.init(ns: .html, tag: name, children: content(), selfClosing: false, inline: inline)
+    let isVoid = DOM.Element.isHTMLVoidTag(name)
+    super.init(
+      ns: .html,
+      tag: name,
+      children: isVoid ? [] : content(),
+      selfClosing: isVoid,
+      inline: inline
+    )
   }
 
   public override init(id: Int32) {
@@ -20,7 +34,9 @@ extension HTML {
   }
 
   open func callAsFunction(@HTMLBuilder content: () -> [DOM.Node]) -> Self {
-    self.children = content()
+    if !Self.isHTMLVoidTag(tag) {
+      self.children = content()
+    }
     return self
   }
 

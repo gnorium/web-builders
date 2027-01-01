@@ -44,6 +44,11 @@ extension DOM {
       }
     #endif
 
+    /// Structured child nodes when this text node represents an interpolated
+    /// composition (such as `HTMLText` containing embedded elements). Returns
+    /// `nil` for plain or opaque raw text nodes.
+    open var structuredNodes: [DOM.Node]? { nil }
+
     public override var nodeType: HTML.NodeType { .textNode }
   }
 }

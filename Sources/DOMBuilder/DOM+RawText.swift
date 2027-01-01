@@ -5,10 +5,7 @@ extension DOM.Element {
   /// Raw text is a property of the enclosing element. Decide at serialization
   /// time so every child and the final script type participate in one pass.
   internal func sanitizedRawText() -> String? {
-    guard let first = tag.utf8.first, first == 83 || first == 115 else { return nil }
-    let name = Self.asciiLowercased(tag)
-    let isStyle = stringEquals(name, "style")
-    guard isStyle || stringEquals(name, "script") else { return nil }
+    guard Self.isRawTextTag(tag) else { return nil }
 
     var pending = StringBuffer()
     for node in Self.flattenFragments(children) {
@@ -18,10 +15,27 @@ extension DOM.Element {
         pending.append(node.render())
       }
     }
-    let body = pending.build()
+    return Self.sanitizedRawText(tag: tag, attributes: attributes, body: pending.build())
+  }
+
+  internal static func isRawTextTag(_ tag: String) -> Bool {
+    guard let first = tag.utf8.first, first == 83 || first == 115 else { return false }
+    let name = asciiLowercased(tag)
+    return stringEquals(name, "style") || stringEquals(name, "script")
+  }
+
+  internal static func sanitizedRawText(
+    tag: String,
+    attributes: [(String, String)],
+    body: String
+  ) -> String? {
+    guard let first = tag.utf8.first, first == 83 || first == 115 else { return nil }
+    let name = asciiLowercased(tag)
+    let isStyle = stringEquals(name, "style")
+    guard isStyle || stringEquals(name, "script") else { return nil }
     if isStyle { return styleSafeCSS(body) }
-    for (key, value) in attributes.reversed() where stringEquals(Self.asciiLowercased(key), "type") {
-      if Self.isJSONScriptType(value) { return scriptSafeJSON(body) }
+    for (key, value) in attributes.reversed() where stringEquals(asciiLowercased(key), "type") {
+      if isJSONScriptType(value) { return scriptSafeJSON(body) }
       break
     }
     return scriptSafeRawJS(body)
@@ -35,7 +49,7 @@ extension DOM.Element {
     byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D || byte == 0x0C
   }
 
-  private static func isJSONScriptType(_ value: String) -> Bool {
+  internal static func isJSONScriptType(_ value: String) -> Bool {
     let bytes = Array(value.utf8)
     var start = 0
     var end = bytes.count

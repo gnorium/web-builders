@@ -46,6 +46,72 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     return precedence < 3 ? "(\(rendered))" : rendered
   }
 
+  /// Renders an `AssignmentExpression[~In]` suitable for variable/lexical
+  /// declaration initializers inside classic `for (...)` headers.
+  func renderForInitializerAssignmentExpression(indent: Int) -> String {
+    let clampedIndent = safeJSIndent(indent)
+    let rendered = render(indent: clampedIndent)
+    return (precedence < 3 || containsExposedInOperator) ? "(\(rendered))" : rendered
+  }
+
+  /// True iff rendering this expression directly without enclosing parentheses
+  /// exposes a top-level `in` binary operator forbidden in ECMAScript's `[~In]`
+  /// grammar (classic `for` loop initializers).
+  var containsExposedInOperator: Bool {
+    switch self {
+    case .identifier, .number, .string, .templateLiteral, .bool, .null, .undefined,
+      .array, .object, .objectMultiline, .new, .call, .callExpression,
+      .member, .methodCall, .methodCallMultiline, .arrayAccess,
+      .postIncrement, .postDecrement, .optionalChain,
+      .arrowFunction, .anonymousFunction, .methodShorthand,
+      .unary, .awaitExpression:
+      return false
+    case .binary(let op, let left, let right):
+      if stringEquals(op, "in") { return true }
+      let opPrec = Self.binaryPrecedence(op)
+      let isRightAssoc = stringEquals(op, "**")
+      let isNullishOp = stringEquals(op, "??")
+      let isAndOrOp = stringEquals(op, "&&") || stringEquals(op, "||")
+
+      var leftWrapped = left.precedence < opPrec || (isRightAssoc && left.precedence == opPrec)
+      if (isNullishOp && left.isLogicalAndOr) || (isAndOrOp && left.isNullish) {
+        leftWrapped = true
+      }
+      if !leftWrapped && left.containsExposedInOperator { return true }
+
+      var rightWrapped = right.precedence < opPrec || (!isRightAssoc && right.precedence == opPrec)
+      if (isNullishOp && right.isLogicalAndOr) || (isAndOrOp && right.isNullish) {
+        rightWrapped = true
+      }
+      if !rightWrapped && right.containsExposedInOperator { return true }
+      return false
+    case .nullishCoalesce(let left, let right):
+      let leftWrapped = left.precedence < 5 || left.isLogicalAndOr
+      if !leftWrapped && left.containsExposedInOperator { return true }
+      let rightWrapped = right.precedence <= 5 || right.isLogicalAndOr
+      if !rightWrapped && right.containsExposedInOperator { return true }
+      return false
+    case .ternary(let condition, _, let falseExpr):
+      let condWrapped: Bool
+      if case .binary = condition {
+        condWrapped = true
+      } else {
+        condWrapped = condition.precedence <= 4
+      }
+      if !condWrapped && condition.containsExposedInOperator { return true }
+      // In ECMAScript ConditionalExpression[~In], the consequent is [+In],
+      // while the condition and alternate are [~In].
+      let falseWrapped = falseExpr.precedence < 3
+      if !falseWrapped && falseExpr.containsExposedInOperator { return true }
+      return false
+    case .assign(let left, let right), .compoundAssign(_, let left, let right):
+      if left.containsExposedInOperator { return true }
+      let rightWrapped = right.precedence < 3
+      if !rightWrapped && right.containsExposedInOperator { return true }
+      return false
+    }
+  }
+
   public func render(indent: Int = 0) -> String {
     let clampedIndent = safeJSIndent(indent)
     let ind = stringRepeating("  ", count: clampedIndent)
@@ -164,65 +230,85 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .null:
       return "null"
     case .array(let elements):
-      var items = ""
+      var out = StringBuffer()
+      out.append("[")
       for (index, element) in elements.enumerated() {
-        items = "\(items)\(element.renderAssignmentExpression(indent: clampedIndent))"
-        if index < elements.count - 1 {
-          items = "\(items), "
-        }
+        if index > 0 { out.append(", ") }
+        out.append(element.renderAssignmentExpression(indent: clampedIndent))
       }
-      return "[\(items)]"
+      out.append("]")
+      return out.build()
     case .object(let props):
       if props.isEmpty {
         return "{}"
       }
-      var pairs = ""
+      var out = StringBuffer()
+      out.append("{ ")
       for (index, prop) in props.enumerated() {
-        pairs = "\(pairs)\(renderObjectProperty(key: prop.0, value: prop.1, indent: clampedIndent, bodyIndent: clampedIndent + 1, closingIndent: clampedIndent, allowPropertyShorthand: false))"
-        if index < props.count - 1 {
-          pairs = "\(pairs), "
-        }
+        if index > 0 { out.append(", ") }
+        out.append(
+          renderObjectProperty(
+            key: prop.0,
+            value: prop.1,
+            indent: clampedIndent,
+            bodyIndent: clampedIndent + 1,
+            closingIndent: clampedIndent,
+            allowPropertyShorthand: false
+          )
+        )
       }
-      return "{ \(pairs) }"
+      out.append(" }")
+      return out.build()
     case .objectMultiline(let props):
       if props.isEmpty {
         return "{}"
       }
       let innerInd = stringRepeating("  ", count: clampedIndent + 1)
-      var result = "{\n"
+      var out = StringBuffer()
+      out.append("{\n")
       for (index, prop) in props.enumerated() {
-        let rendered = renderObjectProperty(
-          key: prop.0,
-          value: prop.1,
-          indent: clampedIndent + 1,
-          bodyIndent: clampedIndent + 2,
-          closingIndent: clampedIndent + 1,
-          allowPropertyShorthand: true
+        out.append(innerInd)
+        out.append(
+          renderObjectProperty(
+            key: prop.0,
+            value: prop.1,
+            indent: clampedIndent + 1,
+            bodyIndent: clampedIndent + 2,
+            closingIndent: clampedIndent + 1,
+            allowPropertyShorthand: true
+          )
         )
-        result = "\(result)\(innerInd)\(rendered)"
         if index < props.count - 1 {
-          result = "\(result),\n"
+          out.append(",\n")
         } else {
-          result = "\(result)\n"
+          out.append("\n")
         }
       }
-      result = "\(result)\(ind)}"
-      return result
+      out.append(ind)
+      out.append("}")
+      return out.build()
     case .new(let className, let args):
-      var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-      let argList = argStrings.joinedString(separator: ", ")
-      return "new \(className)(\(argList))"
+      var out = StringBuffer()
+      out.append("new ")
+      out.append(className)
+      out.append("(")
+      appendJSArgList(args, indent: clampedIndent, to: &out)
+      out.append(")")
+      return out.build()
     case .call(let funcName, let args):
-      var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-      let argList = argStrings.joinedString(separator: ", ")
-      return "\(funcName)(\(argList))"
+      var out = StringBuffer()
+      out.append(funcName)
+      out.append("(")
+      appendJSArgList(args, indent: clampedIndent, to: &out)
+      out.append(")")
+      return out.build()
     case .callExpression(let callee, let args):
-      var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-      let argList = argStrings.joinedString(separator: ", ")
-      return "\(renderCallCallee(callee, indent: clampedIndent))(\(argList))"
+      var out = StringBuffer()
+      out.append(renderCallCallee(callee, indent: clampedIndent))
+      out.append("(")
+      appendJSArgList(args, indent: clampedIndent, to: &out)
+      out.append(")")
+      return out.build()
     case .member(let obj, let prop):
       let dot = isJSIdentifier(prop)
       let recv = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: dot)
@@ -230,27 +316,43 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .undefined:
       return "undefined"
     case .methodCall(let obj, let method, let args):
-      var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-      let argList = argStrings.joinedString(separator: ", ")
       let dot = isJSIdentifier(method)
       let recv = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: dot)
-      return dot ? "\(recv).\(method)(\(argList))" : "\(recv)[\(jsStringLiteral(method))](\(argList))"
+      var out = StringBuffer()
+      out.append(recv)
+      if dot {
+        out.append(".")
+        out.append(method)
+      } else {
+        out.append("[")
+        out.append(jsStringLiteral(method))
+        out.append("]")
+      }
+      out.append("(")
+      appendJSArgList(args, indent: clampedIndent, to: &out)
+      out.append(")")
+      return out.build()
     case .methodCallMultiline(let obj, let methods):
       // Multi-line method chain: each method on its own line
       let firstDot = methods.first.map { isJSIdentifier($0.0) } ?? true
-      var result = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: firstDot)
+      var out = StringBuffer()
+      out.append(renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: firstDot))
       for (method, args) in methods {
-        var argStrings: [String] = []
-        for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-        let argList = argStrings.joinedString(separator: ", ")
+        out.append("\n")
+        out.append(ind)
         if isJSIdentifier(method) {
-          result = "\(result)\n\(ind).\(method)(\(argList))"
+          out.append(".")
+          out.append(method)
         } else {
-          result = "\(result)\n\(ind)[\(jsStringLiteral(method))](\(argList))"
+          out.append("[")
+          out.append(jsStringLiteral(method))
+          out.append("]")
         }
+        out.append("(")
+        appendJSArgList(args, indent: clampedIndent, to: &out)
+        out.append(")")
       }
-      return result
+      return out.build()
     case .ternary(let condition, let trueExpr, let falseExpr):
       // Parenthesize conditions looser than or equal to ternary (plus binary
       // conditions for clarity), nested ternaries in the consequent, and any
@@ -335,36 +437,40 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
         ? names : "(\(names))"
 
       // Multi-line arrow functions: body at current indent + 1
-      var bodyCode = ""
-      for (index, stmt) in body.enumerated() {
-        bodyCode = "\(bodyCode)\(stmt.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 {
-          bodyCode = "\(bodyCode)\n"
-        }
-      }
-      return "\(paramList) => {\n\(bodyCode)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(paramList)
+      out.append(" => {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
     case .anonymousFunction(let params, let body):
       let paramList = jsParamList(params)
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
-      }
-      return "function(\(paramList)) {\n\(bodyLines)\n\(ind)}"
+      var out = StringBuffer()
+      out.append("function(")
+      out.append(paramList)
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
 
     case .methodShorthand(let params, let body):
       let paramList = jsParamList(params)
       if body.isEmpty {
         return "(\(paramList)) {}"
       }
-      var bodyCode = ""
-      for (index, stmt) in body.enumerated() {
-        bodyCode = "\(bodyCode)\(stmt.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 {
-          bodyCode = "\(bodyCode)\n"
-        }
-      }
-      return "(\(paramList)) {\n\(bodyCode)\n\(ind)}"
+      var out = StringBuffer()
+      out.append("(")
+      out.append(paramList)
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
     case .arrayAccess(let array, let index):
       return "\(renderMemberReceiver(array, indent: clampedIndent, forDotAccess: false))[\(index.render(indent: clampedIndent))]"
     case .postIncrement(let name):
@@ -372,14 +478,21 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .postDecrement(let name):
       return "\(name)--"
     case .optionalChain(let obj, let method, let args):
-      var argStrings: [String] = []
-      for arg in args { argStrings.append(arg.renderAssignmentExpression(indent: clampedIndent)) }
-      let argList = argStrings.joinedString(separator: ", ")
       let recv = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: false)
+      var out = StringBuffer()
+      out.append(recv)
       if isJSIdentifier(method) {
-        return "\(recv)?.\(method)(\(argList))"
+        out.append("?.")
+        out.append(method)
+      } else {
+        out.append("?.[")
+        out.append(jsStringLiteral(method))
+        out.append("]")
       }
-      return "\(recv)?.[\(jsStringLiteral(method))](\(argList))"
+      out.append("(")
+      appendJSArgList(args, indent: clampedIndent, to: &out)
+      out.append(")")
+      return out.build()
     case .nullishCoalesce(let left, let right):
       let leftNeedsParens = left.precedence < 5 || left.isLogicalAndOr
       let rightNeedsParens = right.precedence <= 5 || right.isLogicalAndOr
@@ -497,6 +610,13 @@ func safeJSIndent(_ indent: Int) -> Int {
   return indent > maxJSIndentDepth ? maxJSIndentDepth : indent
 }
 
+private func appendJSArgList(_ args: [JSExpression], indent: Int, to out: inout StringBuffer) {
+  for (index, arg) in args.enumerated() {
+    if index > 0 { out.append(", ") }
+    out.append(arg.renderAssignmentExpression(indent: indent))
+  }
+}
+
 private func jsParamList(_ params: [JSIdentifier]) -> String {
   var paramNames: [String] = []
   paramNames.reserveCapacity(params.count)
@@ -531,14 +651,16 @@ private func renderObjectProperty(
       return "\(renderedKey)(\(paramList)) {}"
     }
     let closingInd = stringRepeating("  ", count: safeJSIndent(closingIndent))
-    var bodyCode = ""
-    for (bIndex, stmt) in body.enumerated() {
-      bodyCode = "\(bodyCode)\(stmt.render(indent: bodyIndent))"
-      if bIndex < body.count - 1 {
-        bodyCode = "\(bodyCode)\n"
-      }
-    }
-    return "\(renderedKey)(\(paramList)) {\n\(bodyCode)\n\(closingInd)}"
+    var out = StringBuffer()
+    out.append(renderedKey)
+    out.append("(")
+    out.append(paramList)
+    out.append(") {\n")
+    appendJSStatements(body, indent: bodyIndent, to: &out)
+    out.append("\n")
+    out.append(closingInd)
+    out.append("}")
+    return out.build()
   }
   if allowPropertyShorthand,
     case .identifier(let name) = value,

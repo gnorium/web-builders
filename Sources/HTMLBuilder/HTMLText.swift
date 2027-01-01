@@ -3,11 +3,53 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
+  public enum InterpolationPart {
+    case text(String)
+    case node(DOM.Node)
+  }
+
+  /// Original structured interpolation components when initialized via string
+  /// interpolation; `nil` for plain text or explicitly raw HTML strings.
+  public let interpolationParts: [InterpolationPart]?
+
   public init(content: String, isRaw: Bool = false) {
+    self.interpolationParts = nil
     super.init(content, isRaw: isRaw)
   }
 
+  public init(parts: [InterpolationPart]) {
+    self.interpolationParts = parts
+    var hasNode = false
+    for part in parts {
+      if case .node = part {
+        hasNode = true
+        break
+      }
+    }
+    if hasNode {
+      var markup = StringBuffer()
+      for part in parts {
+        switch part {
+        case .text(let s):
+          markup.append(escapeHTMLTextContent(s))
+        case .node(let n):
+          markup.append(n.render())
+        }
+      }
+      super.init(markup.build(), isRaw: true)
+    } else {
+      var plain = StringBuffer()
+      for part in parts {
+        if case .text(let s) = part {
+          plain.append(s)
+        }
+      }
+      super.init(plain.build(), isRaw: false)
+    }
+  }
+
   public override init(id: Int32) {
+    self.interpolationParts = nil
     super.init(id: id)
   }
 
@@ -16,34 +58,55 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
   }
 
   public required convenience init(stringInterpolation: StringInterpolation) {
-    self.init(content: stringInterpolation.markup, isRaw: true)
+    self.init(parts: stringInterpolation.parts)
+  }
+
+  public override var structuredNodes: [DOM.Node]? {
+    guard let interpolationParts else { return nil }
+    var nodes: [DOM.Node] = []
+    nodes.reserveCapacity(interpolationParts.count)
+    for part in interpolationParts {
+      switch part {
+      case .text(let s):
+        if !stringIsEmpty(s) { nodes.append(DOM.Text(s, isRaw: false)) }
+      case .node(let n):
+        nodes.append(n)
+      }
+    }
+    return nodes
   }
 
   /// A literal's text is escaped; a node or view interpolated into it is
   /// rendered as markup, so `"\(em("Gnorium")) is …"` reads as written.
   public struct StringInterpolation: StringInterpolationProtocol {
-    var markup = ""
+    var parts: [InterpolationPart] = []
 
-    public init(literalCapacity: Int, interpolationCount: Int) {}
+    public init(literalCapacity: Int, interpolationCount: Int) {
+      parts.reserveCapacity(interpolationCount * 2 + 1)
+    }
 
     public mutating func appendLiteral(_ literal: String) {
-      markup = "\(markup)\(escapeHTMLTextContent(literal))"
+      if !stringIsEmpty(literal) {
+        parts.append(.text(literal))
+      }
     }
 
     public mutating func appendInterpolation(_ node: DOM.Node) {
-      markup = "\(markup)\(node.render())"
+      parts.append(.node(node))
     }
 
     public mutating func appendInterpolation(_ content: some HTMLContent) {
-      markup = "\(markup)\(content.build().render())"
+      parts.append(.node(content.build()))
     }
 
     public mutating func appendInterpolation(_ text: String) {
-      markup = "\(markup)\(escapeHTMLTextContent(text))"
+      if !stringIsEmpty(text) {
+        parts.append(.text(text))
+      }
     }
 
     public mutating func appendInterpolation(_ number: Int) {
-      markup = "\(markup)\(intToString(number))"
+      parts.append(.text(intToString(number)))
     }
   }
 }

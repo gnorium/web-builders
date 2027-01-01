@@ -26,7 +26,7 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
 
   // MARK: - SVG foreignObject XHTML namespace & nested SVG restoration
 
-  func testSVGForeignObjectEmitsXHTMLNamespaceAndRestoresNestedSVG() {
+  func testSVGForeignObjectEmitsXHTMLNamespaceAndRestoresNestedSVG() throws {
     let tree = svg {
       foreignObject(htmlContent: {
         div {
@@ -37,7 +37,7 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
         }
       })
     }
-    let xml = tree.asXMLDocument().render()
+    let xml = try tree.asXMLDocument().render()
     XCTAssertTrue(
       xml.contains("<div xmlns=\"http://www.w3.org/1999/xhtml\">"),
       "Expected XHTML namespace on foreignObject HTML child: \(xml)"
@@ -50,8 +50,8 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
 
   // MARK: - Unbound XLink prefix declares xmlns:xlink
 
-  func testSVGXLinkHrefEmitsNamespaceDeclarationWithoutDuplicatingExplicitBinding() {
-    let autoDeclared = svg {
+  func testSVGXLinkHrefEmitsNamespaceDeclarationWithoutDuplicatingExplicitBinding() throws {
+    let autoDeclared = try svg {
       use().xlinkHref("#icon")
     }.asXMLDocument().render()
     XCTAssertTrue(
@@ -60,7 +60,7 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
     )
     XCTAssertTrue(autoDeclared.contains("xlink:href=\"#icon\""))
 
-    let explicitOnUse = svg {
+    let explicitOnUse = try svg {
       use()
         .addingAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink")
         .xlinkHref("#icon")
@@ -74,13 +74,179 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
 
   // MARK: - Sprite-backed SVGs materialize structured children in XML export
 
-  func testSVGSpriteChildrenMaterializeDuringXMLDocumentExport() {
+  func testSVGSpriteChildrenMaterializeDuringXMLDocumentExport() throws {
     let icon = svg().viewBox(0, 0, 24, 24)
     icon.spriteShapeBuilder = {
       [circle().cx(12).cy(12).r(10)]
     }
-    let xml = icon.asXMLDocument().render()
+    let xml = try icon.asXMLDocument().render()
     XCTAssertTrue(xml.contains("<circle"), "Expected materialized sprite circle in XML: \(xml)")
+  }
+
+  // MARK: - SVG XML Export Validation, Interpolated HTMLText & Opaque XHTML Fragments
+
+  func testSVGAsXMLDocumentThrowsValidationErrorInsteadOfTrappingOnInvalidXMLNames() throws {
+    let frameworkAttrSVG = svg {
+      rect().addingAttribute("@click", "toggle")
+    }
+    XCTAssertThrowsError(try frameworkAttrSVG.asXMLDocument()) { error in
+      XCTAssertEqual(error as? XMLValidationError, .invalidAttributeName("@click"))
+    }
+
+    let invalidTagSVG = svg {
+      DOM.Element(ns: .svg, tag: "1bad")
+    }
+    XCTAssertThrowsError(try invalidTagSVG.asXMLDocument()) { error in
+      XCTAssertEqual(error as? XMLValidationError, .invalidElementName("1bad"))
+    }
+
+    // Valid duplicate attributes still resolve deterministically (last-write-wins) before validation.
+    let duplicateAttrs = svg()
+    duplicateAttrs.attributes.append(("id", "first"))
+    duplicateAttrs.attributes.append(("id", "second"))
+    duplicateAttrs.attributes.append(("xmlns:a", "urn:ns"))
+    duplicateAttrs.attributes.append(("xmlns:b", "urn:ns"))
+    duplicateAttrs.attributes.append(("a:k", "1"))
+    duplicateAttrs.attributes.append(("b:k", "2"))
+    let rendered = try duplicateAttrs.asXMLDocument().render()
+    XCTAssertTrue(rendered.contains("id=\"second\""), rendered)
+    XCTAssertFalse(rendered.contains("id=\"first\""), rendered)
+    XCTAssertTrue(rendered.contains("b:k=\"2\""), rendered)
+    XCTAssertFalse(rendered.contains("a:k=\"1\""), rendered)
+  }
+
+  func testSVGForeignObjectPreservesInterpolatedHTMLWithoutDoubleEscaping() throws {
+    let textNode: HTMLText = "A & \(em("B"))"
+    let wrapped = svg {
+      foreignObject(htmlContent: {
+        div { textNode }
+      })
+    }
+    let wrappedXML = try wrapped.asXMLDocument().render()
+    XCTAssertTrue(
+      wrappedXML.contains("<div xmlns=\"http://www.w3.org/1999/xhtml\">A &amp; <em>B</em></div>"),
+      "Unexpected wrapped foreignObject XML: \(wrappedXML)"
+    )
+    XCTAssertFalse(wrappedXML.contains("&amp;amp;"), wrappedXML)
+    XCTAssertFalse(wrappedXML.contains("&lt;em&gt;"), wrappedXML)
+
+    // Direct interpolated HTMLText inside foreignObject assigns XHTML namespace to interpolated HTML elements.
+    let direct = svg {
+      foreignObject(htmlContent: {
+        "A & \(em("B"))"
+      })
+    }
+    let directXML = try direct.asXMLDocument().render()
+    XCTAssertTrue(
+      directXML.contains("<foreignObject>A &amp; <em xmlns=\"http://www.w3.org/1999/xhtml\">B</em></foreignObject>"),
+      "Unexpected direct foreignObject XML: \(directXML)"
+    )
+
+    // Nested HTMLText interpolation and HTML render stay consistent without double escaping.
+    let nested: HTMLText = "X & \(textNode) (\(3))"
+    XCTAssertEqual(div { nested }.render(), "<div>X &amp; A &amp; <em>B</em> (3)</div>")
+    let nestedXML = try svg {
+      foreignObject(htmlContent: {
+        div { nested }
+      })
+    }.asXMLDocument().render()
+    XCTAssertTrue(
+      nestedXML.contains("<div xmlns=\"http://www.w3.org/1999/xhtml\">X &amp; A &amp; <em>B</em> (3)</div>"),
+      nestedXML
+    )
+  }
+
+  func testSVGForeignObjectValidatesExplicitRawXHTMLMarkup() throws {
+    let validRaw = svg {
+      foreignObject(htmlContent: {
+        div {
+          raw("A &amp; <em>B</em><br/><!-- note -->&#x26;")
+        }
+      })
+    }
+    let validXML = try validRaw.asXMLDocument().render()
+    XCTAssertTrue(
+      validXML.contains("<div xmlns=\"http://www.w3.org/1999/xhtml\">A &amp; <em>B</em><br></br><!-- note -->&amp;</div>"),
+      validXML
+    )
+
+    let directRaw = svg {
+      foreignObject(htmlContent: {
+        raw("<span>ok</span>")
+      })
+    }
+    let directXML = try directRaw.asXMLDocument().render()
+    XCTAssertTrue(
+      directXML.contains("<span xmlns=\"http://www.w3.org/1999/xhtml\">ok</span>"),
+      directXML
+    )
+
+    let malformedCases = [
+      "A & <em>B</em>",
+      "<em>unclosed",
+      "<br>",
+      "<b><i></b></i>",
+      "&nbsp;",
+      "<!DOCTYPE html><p>x</p>",
+      "<?xml version=\"1.0\"?><p>x</p>",
+      "<!-- bad--comment -->",
+      "<span class=unquoted>x</span>",
+      "<span a=\"1\"b=\"2\">x</span>",
+    ]
+    for malformed in malformedCases {
+      let badSVG = svg {
+        foreignObject(htmlContent: {
+          div { raw(malformed) }
+        })
+      }
+      XCTAssertThrowsError(try badSVG.asXMLDocument(), "Expected rejection for malformed XHTML: \(malformed)") { error in
+        guard case .invalidXHTMLFragment = error as? XMLValidationError else {
+          XCTFail("Expected invalidXHTMLFragment for '\(malformed)', got: \(error)")
+          return
+        }
+      }
+    }
+
+    let badRawAttr = svg {
+      foreignObject(htmlContent: {
+        div { raw("<span @click=\"x\">hi</span>") }
+      })
+    }
+    XCTAssertThrowsError(try badRawAttr.asXMLDocument()) { error in
+      XCTAssertEqual(error as? XMLValidationError, .invalidAttributeName("@click"))
+    }
+  }
+
+  // MARK: - Validated XML.Element Bulk Attribute Replacement
+
+  func testXMLElementSettingAttributesValidatesAtomically() throws {
+    let el = XML.Element(name: "item", attributes: [("id", "1")])
+    try el.settingAttributes([("id", "2"), ("lang", "en")])
+    XCTAssertEqual(el.attributes.map(\.0), ["id", "lang"])
+    XCTAssertEqual(el.render(), "<item id=\"2\" lang=\"en\"></item>")
+
+    XCTAssertThrowsError(try el.settingAttributes([("bad name", "x")])) { error in
+      XCTAssertEqual(error as? XMLValidationError, .invalidAttributeName("bad name"))
+    }
+    XCTAssertThrowsError(try el.settingAttributes([("id", "a"), ("id", "b")])) { error in
+      XCTAssertEqual(error as? XMLValidationError, .duplicateAttributeName("id"))
+    }
+    XCTAssertThrowsError(
+      try el.settingAttributes([
+        ("xmlns:a", "urn:ns"),
+        ("xmlns:b", "urn:ns"),
+        ("a:x", "1"),
+        ("b:x", "2"),
+      ])
+    ) { error in
+      XCTAssertEqual(
+        error as? XMLValidationError,
+        .duplicateExpandedAttributeName(namespaceURI: "urn:ns", localName: "x")
+      )
+    }
+    // Failed replacements leave existing attributes untouched.
+    XCTAssertEqual(el.attributes.map(\.0), ["id", "lang"])
+    XCTAssertEqual(el.attributes.map(\.1), ["2", "en"])
   }
 
   // MARK: - XML attribute name validation & expanded-name deduplication

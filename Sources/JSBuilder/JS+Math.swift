@@ -1,25 +1,22 @@
-#if CLIENT
-  import EmbeddedSwiftUtilities
-#endif
 import WebTypes
 
 extension JS {
   /// JavaScript Math built-in namespace
   public enum Math {
     public static func min(_ args: JSExpression...) -> JSExpression {
-      identifier("Math.min(\(args.map { $0.build() }.joinedString(separator: ", ")))").expression
+      .call("Math.min", args)
     }
 
     public static func max(_ args: JSExpression...) -> JSExpression {
-      identifier("Math.max(\(args.map { $0.build() }.joinedString(separator: ", ")))").expression
+      .call("Math.max", args)
     }
 
     public static func ceil(_ value: JSExpression) -> JSExpression {
-      identifier("Math.ceil(\(value.build()))").expression
+      .call("Math.ceil", [value])
     }
 
     public static func floor(_ value: JSExpression) -> JSExpression {
-      identifier("Math.floor(\(value.build()))").expression
+      .call("Math.floor", [value])
     }
   }
 }

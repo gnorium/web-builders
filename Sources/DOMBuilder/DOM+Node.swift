@@ -112,15 +112,190 @@ extension DOM {
         return node_contains(id, other.id) != 0
       }
       public func appendChild(_ child: Node) {
-        node_appendChild(id, child.id)
+        var bridge = BridgeLiveDOMMutator()
+        appendChild(child, using: &bridge)
       }
       public func remove() {
         node_remove(id)
       }
       public func insertBefore(_ newNode: Node, _ referenceNode: Node?) {
-        node_insertBefore(id, newNode.id, referenceNode?.id ?? -1)
+        var bridge = BridgeLiveDOMMutator()
+        insertBefore(newNode, referenceNode, using: &bridge)
       }
     #endif
+
+    internal final func appendChild<M: LiveDOMMutating>(_ child: Node, using bridge: inout M) {
+      if id < 0 {
+        if let element = self as? Element {
+          guard !Element.isHTMLVoidElement(tag: element.tag, ns: element.ns) else { return }
+          element.children.append(child)
+        } else if let fragment = self as? DocumentFragment {
+          fragment.children.append(child)
+        }
+        return
+      }
+      let materialized = Self.materializeNode(child, using: &bridge)
+      guard materialized.id >= 0 else { return }
+      bridge.appendChild(id, materialized.id)
+      if materialized.isTemporaryFragment {
+        bridge.forgetIfDetached(materialized.id)
+      }
+    }
+
+    internal final func insertBefore<M: LiveDOMMutating>(
+      _ newNode: Node,
+      _ referenceNode: Node?,
+      using bridge: inout M
+    ) {
+      if id < 0 {
+        if let element = self as? Element {
+          guard !Element.isHTMLVoidElement(tag: element.tag, ns: element.ns) else { return }
+          if let ref = referenceNode {
+            for index in 0..<element.children.count where element.children[index] === ref {
+              element.children.insert(newNode, at: index)
+              return
+            }
+          } else {
+            element.children.append(newNode)
+          }
+        } else if let fragment = self as? DocumentFragment {
+          if let ref = referenceNode {
+            for index in 0..<fragment.children.count where fragment.children[index] === ref {
+              fragment.children.insert(newNode, at: index)
+              return
+            }
+          } else {
+            fragment.children.append(newNode)
+          }
+        }
+        return
+      }
+
+      // Reserve -1 exclusively for an intentionally absent (`nil`) reference.
+      // A non-nil virtual reference (`id < 0`) cannot exist in the live parent;
+      // report it with sentinel -2 before materializing `newNode`.
+      let referenceID: Int32
+      if let ref = referenceNode {
+        if ref.id < 0 {
+          bridge.insertBefore(id, -1, -2)
+          return
+        }
+        referenceID = ref.id
+      } else {
+        referenceID = -1
+      }
+
+      let materialized = Self.materializeNode(newNode, using: &bridge)
+      guard materialized.id >= 0 else { return }
+      bridge.insertBefore(id, materialized.id, referenceID)
+      if materialized.isTemporaryFragment {
+        bridge.forgetIfDetached(materialized.id)
+      }
+    }
+
+    private static func createLiveElement<M: LiveDOMMutating>(
+      _ element: Element,
+      using bridge: inout M
+    ) -> Int32 {
+      guard !stringIsEmpty(element.tag) else { return -1 }
+      let elementID: Int32
+      switch element.ns {
+      case .html:
+        elementID = bridge.createElement(element.tag)
+      case .svg:
+        elementID = bridge.createElementNS("http://www.w3.org/2000/svg", element.tag)
+      case .mathml:
+        elementID = bridge.createElementNS("http://www.w3.org/1998/Math/MathML", element.tag)
+      }
+      guard elementID >= 0 else { return -1 }
+      for (key, value) in Element.normalizedAttributes(element.attributes, ns: element.ns) {
+        guard Element.isValidAttributeName(key) else { continue }
+        bridge.setAttribute(elementID, key, value)
+      }
+      return elementID
+    }
+
+    private static func populateMaterializedChildren<M: LiveDOMMutating>(
+      into rootID: Int32,
+      children: [Node],
+      using bridge: inout M
+    ) {
+      var stack: [(Int32, Node)] = []
+      stack.reserveCapacity(children.count)
+      var idx = children.count - 1
+      while idx >= 0 {
+        stack.append((rootID, children[idx]))
+        idx -= 1
+      }
+      while let (parentID, child) = stack.popLast() {
+        if child.id >= 0 {
+          bridge.appendChild(parentID, child.id)
+        } else if let fragment = child as? DocumentFragment {
+          var j = fragment.children.count - 1
+          while j >= 0 {
+            stack.append((parentID, fragment.children[j]))
+            j -= 1
+          }
+        } else if let text = child as? Text {
+          if let structured = text.structuredNodes {
+            var j = structured.count - 1
+            while j >= 0 {
+              stack.append((parentID, structured[j]))
+              j -= 1
+            }
+          } else {
+            let textID = bridge.createTextNode(text.content)
+            if textID >= 0 {
+              bridge.appendChild(parentID, textID)
+            }
+          }
+        } else if let element = child as? Element {
+          let elementID = createLiveElement(element, using: &bridge)
+          guard elementID >= 0 else { continue }
+          bridge.appendChild(parentID, elementID)
+          if !Element.isHTMLVoidElement(tag: element.tag, ns: element.ns) {
+            var j = element.children.count - 1
+            while j >= 0 {
+              stack.append((elementID, element.children[j]))
+              j -= 1
+            }
+          }
+        }
+      }
+    }
+
+    private static func materializeNode<M: LiveDOMMutating>(
+      _ node: Node,
+      using bridge: inout M
+    ) -> (id: Int32, isTemporaryFragment: Bool) {
+      if node.id >= 0 {
+        return (node.id, false)
+      }
+      if let text = node as? Text {
+        if let structured = text.structuredNodes {
+          let fragID = bridge.createDocumentFragment()
+          guard fragID >= 0 else { return (-1, false) }
+          populateMaterializedChildren(into: fragID, children: structured, using: &bridge)
+          return (fragID, true)
+        }
+        return (bridge.createTextNode(text.content), false)
+      }
+      if let element = node as? Element {
+        let elementID = createLiveElement(element, using: &bridge)
+        guard elementID >= 0 else { return (-1, false) }
+        if !Element.isHTMLVoidElement(tag: element.tag, ns: element.ns) {
+          populateMaterializedChildren(into: elementID, children: element.children, using: &bridge)
+        }
+        return (elementID, false)
+      }
+      if let fragment = node as? DocumentFragment {
+        let fragID = bridge.createDocumentFragment()
+        guard fragID >= 0 else { return (-1, false) }
+        populateMaterializedChildren(into: fragID, children: fragment.children, using: &bridge)
+        return (fragID, true)
+      }
+      return (-1, false)
+    }
   }
 
   open class Comment: Node {
@@ -171,7 +346,113 @@ extension DOM {
   }
 }
 
+internal protocol LiveDOMMutating {
+  mutating func createElement(_ tag: String) -> Int32
+  mutating func createElementNS(_ namespaceURI: String, _ tag: String) -> Int32
+  mutating func createTextNode(_ content: String) -> Int32
+  mutating func createDocumentFragment() -> Int32
+  mutating func setAttribute(_ elementID: Int32, _ name: String, _ value: String)
+  mutating func appendChild(_ parentID: Int32, _ childID: Int32)
+  mutating func insertBefore(_ parentID: Int32, _ newChildID: Int32, _ referenceID: Int32)
+  mutating func forgetIfDetached(_ nodeID: Int32)
+}
+
 #if CLIENT
+  private struct BridgeLiveDOMMutator: LiveDOMMutating {
+    mutating func createElement(_ tag: String) -> Int32 {
+      var buffer = Array(tag.utf8)
+      buffer.append(0)
+      return buffer.withUnsafeBufferPointer { ptr in
+        ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { cPtr in
+          dom_createElement(cPtr, Int32(buffer.count - 1))
+        }
+      }
+    }
+
+    mutating func createElementNS(_ namespaceURI: String, _ tag: String) -> Int32 {
+      var nsBuffer = Array(namespaceURI.utf8)
+      nsBuffer.append(0)
+      var tagBuffer = Array(tag.utf8)
+      tagBuffer.append(0)
+      return nsBuffer.withUnsafeBufferPointer { nsPtr in
+        nsPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: nsBuffer.count) { nsCPtr in
+          tagBuffer.withUnsafeBufferPointer { tagPtr in
+            tagPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: tagBuffer.count) { tagCPtr in
+              dom_createElementNS(
+                nsCPtr, Int32(nsBuffer.count - 1),
+                tagCPtr, Int32(tagBuffer.count - 1)
+              )
+            }
+          }
+        }
+      }
+    }
+
+    mutating func createTextNode(_ content: String) -> Int32 {
+      var buffer = Array(content.utf8)
+      buffer.append(0)
+      return buffer.withUnsafeBufferPointer { ptr in
+        ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { cPtr in
+          dom_createTextNode(cPtr, Int32(buffer.count - 1))
+        }
+      }
+    }
+
+    mutating func createDocumentFragment() -> Int32 {
+      dom_createDocumentFragment()
+    }
+
+    mutating func setAttribute(_ elementID: Int32, _ name: String, _ value: String) {
+      var nameBuffer = Array(name.utf8)
+      nameBuffer.append(0)
+      var valueBuffer = Array(value.utf8)
+      valueBuffer.append(0)
+      nameBuffer.withUnsafeBufferPointer { namePtr in
+        namePtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: nameBuffer.count) { nameCPtr in
+          valueBuffer.withUnsafeBufferPointer { valuePtr in
+            valuePtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: valueBuffer.count) { valueCPtr in
+              element_setAttribute(
+                elementID,
+                nameCPtr, Int32(nameBuffer.count - 1),
+                valueCPtr, Int32(valueBuffer.count - 1)
+              )
+            }
+          }
+        }
+      }
+    }
+
+    mutating func appendChild(_ parentID: Int32, _ childID: Int32) {
+      node_appendChild(parentID, childID)
+    }
+
+    mutating func insertBefore(_ parentID: Int32, _ newChildID: Int32, _ referenceID: Int32) {
+      node_insertBefore(parentID, newChildID, referenceID)
+    }
+
+    mutating func forgetIfDetached(_ nodeID: Int32) {
+      dom_forgetIfDetached(nodeID)
+    }
+  }
+
+  @_extern(wasm, module: "env", name: "document_createElement")
+  func dom_createElement(_ tagPointer: UnsafePointer<CChar>, _ tagLen: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "document_createElementNS")
+  func dom_createElementNS(
+    _ nsPointer: UnsafePointer<CChar>, _ nsLen: Int32,
+    _ tagPointer: UnsafePointer<CChar>, _ tagLen: Int32
+  ) -> Int32
+
+  @_extern(wasm, module: "env", name: "document_createTextNode")
+  func dom_createTextNode(_ textPointer: UnsafePointer<CChar>, _ textLen: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "document_createDocumentFragment")
+  func dom_createDocumentFragment() -> Int32
+
+  @_extern(wasm, module: "env", name: "node_forgetIfDetached")
+  func dom_forgetIfDetached(_ nodeID: Int32)
+
   @_extern(wasm, module: "env", name: "node_nodeType")
   func dom_nodeType(_ nodeID: Int32) -> Int32
 

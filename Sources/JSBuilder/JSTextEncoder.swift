@@ -1,7 +1,3 @@
-#if CLIENT
-  import EmbeddedSwiftUtilities
-#endif
-
 public struct TextEncoder: JSValue {
   public init() {}
 
@@ -10,6 +6,6 @@ public struct TextEncoder: JSValue {
   }
 
   public func encode(_ str: JSExpression) -> JSIdentifier {
-    identifier("\(self.expression.build()).encode(\(str.build()))")
+    JSIdentifier(expression: .methodCall(expression, "encode", [str]))
   }
 }

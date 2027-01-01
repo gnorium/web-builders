@@ -95,9 +95,9 @@ import WebTypes
       /// with its own `<svg class="icon-sprite">` even while an outer page
       /// render is active, so client-side `adoptIconSprites` receives every
       /// symbol the fragment references when the outer page HTML is discarded.
-      public static func renderingStandalone(_ body: () -> String) -> String {
+      public static func renderingStandalone(_ body: () throws -> String) rethrows -> String {
         let sprite = IconSprite()
-        let content = $current.withValue(sprite) { body() }
+        let content = try $current.withValue(sprite) { try body() }
         guard sprite.hasPending else { return content }
         var out = ""
         out.reserveCapacity(content.utf8.count + sprite.estimatedPendingBytes)

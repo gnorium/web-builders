@@ -350,7 +350,12 @@ final class CSSAndCSSOMBuilderTests: XCTestCase {
 
   func testValidTransformBorderOutlineTabSizeAndCounterEscaping() {
     XCTAssertEqual(transform(translateX(px(2))).value, "translateX(2px)")
+    XCTAssertEqual(borderRadius(0).value, "0")
     XCTAssertEqual(borderRadius(perc(50)).value, "50%")
+    XCTAssertEqual(minWidth(0).value, "0")
+    XCTAssertEqual(minWidth(.auto).value, "auto")
+    XCTAssertEqual(minHeight(0).value, "0")
+    XCTAssertEqual(minHeight(.auto).value, "auto")
     XCTAssertEqual(borderWidth(px(2)).value, "2px")
     XCTAssertEqual(outlineWidth(px(1)).value, "1px")
     XCTAssertEqual(outlineOffset(px(2)).value, "2px")

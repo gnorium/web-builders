@@ -4,8 +4,10 @@ import EmbeddedSwiftUtilities
 #endif
 
 /// Global CSSContent accumulator - collects all non-inlineable styles during rendering.
-/// Deduplicates exact UTF-8 byte-identical blocks in first-seen order without
-/// collapsing distinct Unicode byte sequences or inflating component stylesheets.
+/// Preserves ordered rule blocks within each stylesheet contribution so intervening
+/// declarations and at-rules maintain exact cascade order, deduplicates repeated
+/// component contributions per owner by exact UTF-8 bytes, and collapses only
+/// adjacent byte-identical blocks where cascade-equivalent.
 ///
 /// On the server every response renders into its own collector, bound to the
 /// request's task by `withRequestCollector`. One process-wide instance shared by
@@ -19,25 +21,68 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
 
   private struct BlockBucket {
     var blocks: [String] = []
-    var seen: Set<[UInt8]> = []
+    var contributions: [[String]] = []
+    private var seenContributions: Set<[UInt8]> = []
+    private var lastBlockBytes: [UInt8]? = nil
 
     var isEmpty: Bool { blocks.isEmpty }
 
-    mutating func append(_ block: String) {
-      if seen.insert(Array(block.utf8)).inserted {
-        blocks.append(block)
+    private static func contributionKey(_ blocks: [[UInt8]]) -> [UInt8] {
+      var total = 0
+      for block in blocks { total += 8 + block.count }
+      var key: [UInt8] = []
+      key.reserveCapacity(total)
+      for block in blocks {
+        var len = UInt64(block.count)
+        for _ in 0..<8 {
+          key.append(UInt8(truncatingIfNeeded: len))
+          len >>= 8
+        }
+        key.append(contentsOf: block)
+      }
+      return key
+    }
+
+    mutating func appendContribution(_ rawBlocks: [String]) {
+      var normalizedBlocks: [String] = []
+      var normalizedBytes: [[UInt8]] = []
+      normalizedBlocks.reserveCapacity(rawBlocks.count)
+      normalizedBytes.reserveCapacity(rawBlocks.count)
+      for block in rawBlocks {
+        let bytes = Array(block.utf8)
+        if let prev = normalizedBytes.last, prev == bytes {
+          continue
+        }
+        normalizedBlocks.append(block)
+        normalizedBytes.append(bytes)
+      }
+      guard !normalizedBlocks.isEmpty else { return }
+
+      let key = Self.contributionKey(normalizedBytes)
+      guard seenContributions.insert(key).inserted else { return }
+
+      contributions.append(normalizedBlocks)
+      for idx in 0..<normalizedBlocks.count {
+        let bytes = normalizedBytes[idx]
+        if let last = lastBlockBytes, last == bytes {
+          continue
+        }
+        blocks.append(normalizedBlocks[idx])
+        lastBlockBytes = bytes
       }
     }
 
-    mutating func appendAll(_ incoming: [String]) {
-      for block in incoming {
-        append(block)
+    mutating func appendContributions(_ incoming: [[String]]) {
+      for contribution in incoming {
+        appendContribution(contribution)
       }
     }
 
     mutating func clear() {
       blocks = []
-      seen = []
+      contributions = []
+      seenContributions = []
+      lastBlockBytes = nil
     }
   }
 
@@ -177,15 +222,15 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     /// Appends everything `other` collected as though its renders had run here,
     /// after this one's: owners new to this collector in `other`'s registration
     /// order (an owner that collected nothing included, since it holds its
-    /// place), and each owner's blocks in first-seen order deduplicated by
-    /// exact UTF-8 bytes.
+    /// place), and each owner's ordered contributions deduplicated by complete
+    /// contribution bytes with adjacent-only block elimination.
     public func append(_ other: HTMLGlobalStyle) {
       guard other !== self else { return }
-      let (otherBlocks, otherOwners, otherOwnerBlocks, otherOwnersWithRules) = other.synchronized {
-        (other.defaultBucket.blocks, other.styleSheetOwners, other.styleSheetBlocks, other.ownersWithRules)
+      let (otherContributions, otherOwners, otherOwnerBlocks, otherOwnersWithRules) = other.synchronized {
+        (other.defaultBucket.contributions, other.styleSheetOwners, other.styleSheetBlocks, other.ownersWithRules)
       }
       synchronized {
-        defaultBucket.appendAll(otherBlocks)
+        defaultBucket.appendContributions(otherContributions)
         for entry in otherOwners {
           if styleSheetOwnerSet.insert(entry.key).inserted {
             styleSheetOwners.append(entry)
@@ -196,7 +241,7 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
           if let incoming = otherOwnerBlocks[entry.key], !incoming.isEmpty {
             if !ownersOnly {
               var bucket = styleSheetBlocks[entry.key] ?? BlockBucket()
-              bucket.appendAll(incoming.blocks)
+              bucket.appendContributions(incoming.contributions)
               styleSheetBlocks[entry.key] = bucket
             }
             ownersWithRules.insert(entry.key)
@@ -209,11 +254,14 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
   private func append(_ content: String, to bucket: inout BlockBucket) {
     // Split into top-level CSS blocks at brace depth 0 so `@media` / `@container`
     // blocks containing internal blank lines are never severed mid-block.
+    var contribution: [String] = []
     for block in Self.splitTopLevelBlocks(content) {
       let trimmed = stringTrim(block)
       guard !stringIsEmpty(trimmed) else { continue }
-      bucket.append(trimmed)
+      contribution.append(trimmed)
     }
+    guard !contribution.isEmpty else { return }
+    bucket.appendContribution(contribution)
   }
 
   /// Splits `content` on `\n\n` boundaries only when outside `{ ... }` blocks

@@ -29,8 +29,81 @@ extension CSSOM {
     public var nestedRules: [CSSOM.CSSRule] {
       get { slottedNestedRules.map { $0.rule } }
       set {
-        slottedNestedRules = newValue.map { SlottedNestedRule(beforeOrderID: Int.max, rule: $0) }
+        let oldSlots: [(slot: Int, rule: CSSOM.CSSRule)] = slottedNestedRules.map {
+          (slot: $0.beforeOrderID, rule: $0.rule)
+        }
+        let assigned = CSSOM.assignNestedRuleSlots(old: oldSlots, new: newValue, endSlot: Int.max)
+        slottedNestedRules = assigned.map { SlottedNestedRule(beforeOrderID: $0.slot, rule: $0.rule) }
       }
+    }
+
+    /// Appends a nested rule after all declarations and existing nested rules.
+    public func appendNestedRule(_ rule: CSSOM.CSSRule) {
+      slottedNestedRules.append(SlottedNestedRule(beforeOrderID: Int.max, rule: rule))
+    }
+
+    /// Inserts `rule` at `index` in `orderedItems` (`0...orderedItems.count`),
+    /// preserving the cascade positions of existing declarations and nested rules.
+    public func insertNestedRule(_ rule: CSSOM.CSSRule, atItemIndex index: Int)
+      throws(CSSOMIndexError)
+    {
+      var entries = style.orderedEntries
+      let totalCount = entries.count + slottedNestedRules.count
+      guard index >= 0 && index <= totalCount else {
+        throw CSSOMIndexError.indexOutOfBounds(index: index, count: totalCount)
+      }
+
+      var curItem = 0
+      var entryIndex = 0
+      var ruleIndex = 0
+      while curItem < index {
+        if ruleIndex < slottedNestedRules.count
+          && (entryIndex >= entries.count
+            || slottedNestedRules[ruleIndex].beforeOrderID <= entries[entryIndex].orderID)
+        {
+          ruleIndex += 1
+        } else {
+          entryIndex += 1
+        }
+        curItem += 1
+      }
+
+      if entryIndex > 0 && entryIndex < entries.count
+        && entries[entryIndex - 1].orderID == entries[entryIndex].orderID
+      {
+        slottedNestedRules = remapSlots { $0 }
+        style.renumberOrderIDs()
+        entries = style.orderedEntries
+      }
+
+      let beforeOrderID: Int
+      if entryIndex < entries.count {
+        var slot = entries[entryIndex].orderID
+        if ruleIndex < slottedNestedRules.count && slottedNestedRules[ruleIndex].beforeOrderID < slot
+        {
+          slot = slottedNestedRules[ruleIndex].beforeOrderID
+        }
+        beforeOrderID = slot
+      } else if ruleIndex < slottedNestedRules.count {
+        beforeOrderID = slottedNestedRules[ruleIndex].beforeOrderID
+      } else {
+        beforeOrderID = Int.max
+      }
+
+      slottedNestedRules.insert(
+        SlottedNestedRule(beforeOrderID: beforeOrderID, rule: rule),
+        at: ruleIndex
+      )
+    }
+
+    /// Removes and returns the nested rule at `index` in `nestedRules`
+    /// without shifting the positions of remaining nested rules.
+    @discardableResult
+    public func removeNestedRule(at index: Int) throws(CSSOMIndexError) -> CSSOM.CSSRule {
+      guard index >= 0 && index < slottedNestedRules.count else {
+        throw CSSOMIndexError.indexOutOfBounds(index: index, count: slottedNestedRules.count)
+      }
+      return slottedNestedRules.remove(at: index).rule
     }
 
     /// Source-ordered stream combining this rule's declarations and nested rules
@@ -192,6 +265,123 @@ extension CSSOM {
     }
   }
 
+  // MARK: - Nested Rule Slot Reconciliation
+
+  /// Reconciles an updated `nestedRules` array against existing slotted rules
+  /// so unchanged rules keep their cascade slots, in-place replacements inherit
+  /// the replaced slot, and genuinely new trailing rules receive `endSlot`.
+  static func assignNestedRuleSlots(
+    old: [(slot: Int, rule: CSSOM.CSSRule)],
+    new: [CSSOM.CSSRule],
+    endSlot: Int
+  ) -> [(slot: Int, rule: CSSOM.CSSRule)] {
+    if new.isEmpty { return [] }
+    if old.isEmpty {
+      return new.map { (slot: endSlot, rule: $0) }
+    }
+
+    var prefix = 0
+    while prefix < old.count && prefix < new.count && old[prefix].rule === new[prefix] {
+      prefix += 1
+    }
+
+    var oldEnd = old.count
+    var newEnd = new.count
+    while oldEnd > prefix && newEnd > prefix && old[oldEnd - 1].rule === new[newEnd - 1] {
+      oldEnd -= 1
+      newEnd -= 1
+    }
+
+    var result: [(slot: Int, rule: CSSOM.CSSRule)] = []
+    result.reserveCapacity(new.count)
+    for i in 0..<prefix {
+      result.append(old[i])
+    }
+
+    let midOldCount = oldEnd - prefix
+    let midNewCount = newEnd - prefix
+    var midMatches: [(oldIdx: Int, newIdx: Int)] = []
+
+    if midOldCount > 0 && midNewCount > 0 {
+      if midOldCount * midNewCount <= 65_536 {
+        let cols = midNewCount + 1
+        var dp = Array(repeating: 0, count: (midOldCount + 1) * cols)
+        var oi = midOldCount - 1
+        while oi >= 0 {
+          var ni = midNewCount - 1
+          while ni >= 0 {
+            if old[prefix + oi].rule === new[prefix + ni] {
+              dp[oi * cols + ni] = dp[(oi + 1) * cols + (ni + 1)] + 1
+            } else {
+              let down = dp[(oi + 1) * cols + ni]
+              let right = dp[oi * cols + (ni + 1)]
+              dp[oi * cols + ni] = down >= right ? down : right
+            }
+            ni -= 1
+          }
+          oi -= 1
+        }
+        var r = 0
+        var c = 0
+        while r < midOldCount && c < midNewCount {
+          if old[prefix + r].rule === new[prefix + c] {
+            midMatches.append((prefix + r, prefix + c))
+            r += 1
+            c += 1
+          } else if dp[(r + 1) * cols + c] >= dp[r * cols + (c + 1)] {
+            r += 1
+          } else {
+            c += 1
+          }
+        }
+      } else {
+        var searchOld = prefix
+        for ni in prefix..<newEnd {
+          var found = -1
+          var oi = searchOld
+          while oi < oldEnd {
+            if old[oi].rule === new[ni] {
+              found = oi
+              break
+            }
+            oi += 1
+          }
+          if found >= 0 {
+            midMatches.append((found, ni))
+            searchOld = found + 1
+          }
+        }
+      }
+    }
+
+    var prevOld = prefix - 1
+    var prevNew = prefix - 1
+    func fillGap(nextOld: Int, nextNew: Int) {
+      let boundarySlot = nextOld < old.count ? old[nextOld].slot : endSlot
+      let gapNewCount = nextNew - prevNew - 1
+      let gapOldCount = nextOld - prevOld - 1
+      for k in 0..<gapNewCount {
+        let rule = new[prevNew + 1 + k]
+        let slot = k < gapOldCount ? old[prevOld + 1 + k].slot : boundarySlot
+        result.append((slot, rule))
+      }
+    }
+
+    for match in midMatches {
+      fillGap(nextOld: match.oldIdx, nextNew: match.newIdx)
+      result.append((old[match.oldIdx].slot, new[match.newIdx]))
+      prevOld = match.oldIdx
+      prevNew = match.newIdx
+    }
+    fillGap(nextOld: oldEnd, nextNew: newEnd)
+
+    let suffixCount = old.count - oldEnd
+    for k in 0..<suffixCount {
+      result.append(old[oldEnd + k])
+    }
+    return result
+  }
+
   // MARK: - Shared ASCII & CSS Lexical Helpers
 
   static func isASCIIWhitespace(_ byte: UInt8) -> Bool {
@@ -340,11 +530,230 @@ extension CSSOM {
     return sawAmpersand && !inComment
   }
 
+  private struct AmpersandInspection {
+    let count: Int
+    let isSingleLeadingSafe: Bool
+  }
+
+  private static func isCSSHexDigit(_ b: UInt8) -> Bool {
+    (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66)
+  }
+
+  /// Advances `index` past a CSS backslash escape starting at `bytes[index] == 0x5C`.
+  /// Per CSS Syntax Level 3, a hex escape consumes up to 6 hex digits plus one
+  /// optional trailing whitespace (treating CRLF as a single whitespace).
+  private static func advanceCSSEscape(_ bytes: [UInt8], from index: Int) -> Int {
+    var i = index + 1
+    guard i < bytes.count else { return i }
+    if isCSSHexDigit(bytes[i]) {
+      var hexCount = 0
+      while i < bytes.count && hexCount < 6 && isCSSHexDigit(bytes[i]) {
+        i += 1
+        hexCount += 1
+      }
+      if i < bytes.count && isASCIIWhitespace(bytes[i]) {
+        if bytes[i] == 0x0D && i + 1 < bytes.count && bytes[i + 1] == 0x0A {
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      return i
+    }
+    return i + 1
+  }
+
+  /// True iff `selector` contains a top-level CSS combinator (`>`, `+`, `~`,
+  /// `||`, or descendant whitespace between selector tokens) outside comments,
+  /// quoted strings, backslash escapes, and `(...)`/`[...]` groups.
+  static func isComplexSelector(_ selector: String) -> Bool {
+    let bytes = Array(selector.utf8)
+    var depth = 0
+    var quote: UInt8 = 0
+    var inComment = false
+    var sawToken = false
+    var sawWhitespaceAfterToken = false
+    var i = 0
+    while i < bytes.count {
+      let b = bytes[i]
+      if inComment {
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {  // '*/'
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
+      if quote != 0 {
+        if b == 0x5C {
+          i += (i + 1 < bytes.count) ? 2 : 1
+          continue
+        }
+        if b == quote { quote = 0 }
+        i += 1
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {  // '/*'
+        inComment = true
+        i += 2
+        continue
+      }
+      if depth > 0 {
+        if b == 0x5C {
+          i = advanceCSSEscape(bytes, from: i)
+          continue
+        }
+        if b == 0x22 || b == 0x27 {
+          quote = b
+        } else if b == 0x28 || b == 0x5B {
+          depth += 1
+        } else if b == 0x29 || b == 0x5D {
+          depth -= 1
+        }
+        i += 1
+        continue
+      }
+      if isASCIIWhitespace(b) {
+        if sawToken {
+          sawWhitespaceAfterToken = true
+        }
+        i += 1
+        continue
+      }
+      if b == 0x3E || b == 0x2B || b == 0x7E {  // '>', '+', '~'
+        return true
+      }
+      if b == 0x7C && i + 1 < bytes.count && bytes[i + 1] == 0x7C {  // '||'
+        return true
+      }
+      if sawWhitespaceAfterToken {
+        return true
+      }
+      sawToken = true
+      if b == 0x5C {
+        i = advanceCSSEscape(bytes, from: i)
+        continue
+      }
+      if b == 0x22 || b == 0x27 {
+        quote = b
+      } else if b == 0x28 || b == 0x5B {
+        depth += 1
+      }
+      i += 1
+    }
+    return false
+  }
+
+  /// Counts unescaped lexical `&` nesting selectors and detects whether a
+  /// single `&` appears safely at the top-level start of the selector.
+  private static func inspectAmpersands(_ selector: String) -> AmpersandInspection {
+    let bytes = Array(selector.utf8)
+    var quote: UInt8 = 0
+    var inComment = false
+    var depth = 0
+    var sawTokenBeforeFirstAmpersand = false
+    var count = 0
+    var firstAmpersandLeading = false
+    var firstAmpersandEnd = 0
+    var i = 0
+    while i < bytes.count {
+      let b = bytes[i]
+      if inComment {
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
+      if quote != 0 {
+        if b == 0x5C {
+          i += (i + 1 < bytes.count) ? 2 : 1
+          continue
+        }
+        if b == quote { quote = 0 }
+        i += 1
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+        inComment = true
+        i += 2
+        continue
+      }
+      if b == 0x5C {
+        if count == 0 { sawTokenBeforeFirstAmpersand = true }
+        i = advanceCSSEscape(bytes, from: i)
+        continue
+      }
+      if b == 0x22 || b == 0x27 {
+        if count == 0 { sawTokenBeforeFirstAmpersand = true }
+        quote = b
+        i += 1
+        continue
+      }
+      if b == 0x28 || b == 0x5B {
+        if count == 0 { sawTokenBeforeFirstAmpersand = true }
+        depth += 1
+        i += 1
+        continue
+      }
+      if (b == 0x29 || b == 0x5D) && depth > 0 {
+        depth -= 1
+        i += 1
+        continue
+      }
+      if b == 0x26 {  // '&'
+        if count == 0 {
+          firstAmpersandLeading = (depth == 0 && !sawTokenBeforeFirstAmpersand)
+          firstAmpersandEnd = i + 1
+        }
+        count += 1
+        i += 1
+        continue
+      }
+      if count == 0 && !isASCIIWhitespace(b) {
+        sawTokenBeforeFirstAmpersand = true
+      }
+      i += 1
+    }
+
+    guard count == 1 && firstAmpersandLeading else {
+      return AmpersandInspection(count: count, isSingleLeadingSafe: false)
+    }
+
+    var after = firstAmpersandEnd
+    while after + 1 < bytes.count && bytes[after] == 0x2F && bytes[after + 1] == 0x2A {
+      after += 2
+      while after + 1 < bytes.count && !(bytes[after] == 0x2A && bytes[after + 1] == 0x2F) {
+        after += 1
+      }
+      if after + 1 < bytes.count {
+        after += 2
+      } else {
+        after = bytes.count
+      }
+    }
+    if after >= bytes.count {
+      return AmpersandInspection(count: 1, isSingleLeadingSafe: true)
+    }
+    let next = bytes[after]
+    let safeFollow =
+      isASCIIWhitespace(next)
+      || next == 0x3E || next == 0x2B || next == 0x7E || next == 0x7C  // '>', '+', '~', '|'
+      || next == 0x2E || next == 0x23 || next == 0x5B || next == 0x3A  // '.', '#', '[', ':'
+    return AmpersandInspection(count: 1, isSingleLeadingSafe: safeFollow)
+  }
+
   /// Joins a parent selector with a child selector following CSS Nesting Level 1.
   /// Multi-selector parent lists are wrapped in `:is(...)` so mixed combinations
   /// (e.g. `.a, .b` + `& + &` -> `:is(.a, .b) + :is(.a, .b)`) and maximum-specificity
-  /// behavior (e.g. `#id, .a`) are preserved. `&` is recognized only outside CSS
-  /// comments, quoted strings, and backslash escapes.
+  /// behavior (e.g. `#id, .a`) are preserved. Single complex parent selectors
+  /// containing top-level combinators are also wrapped in `:is(...)` whenever
+  /// raw substitution would alter nesting semantics (e.g. `.list .item` + `& + &`
+  /// -> `:is(.list .item) + :is(.list .item)` or `.dark &` -> `.dark :is(.list .item)`).
+  /// `&` is recognized only outside CSS comments, quoted strings, and backslash escapes.
   public static func joinSelectors(_ parent: String, _ child: String) -> String {
     let trimmedParent = trimASCIIWhitespace(parent)
     if stringIsEmpty(trimmedParent) {
@@ -363,11 +772,15 @@ extension CSSOM {
       return replaced ? trimASCIIWhitespace(stripped) : child
     }
 
-    let parentExpr: String
+    let singleParent: String?
+    let wrappedParentExpr: String
     if nonEmptyParents.count == 1 {
-      parentExpr = nonEmptyParents[0]
+      let only = nonEmptyParents[0]
+      singleParent = only
+      wrappedParentExpr = isComplexSelector(only) ? ":is(\(only))" : only
     } else {
-      parentExpr = ":is(\(stringJoin(nonEmptyParents, separator: ", ")))"
+      singleParent = nil
+      wrappedParentExpr = ":is(\(stringJoin(nonEmptyParents, separator: ", ")))"
     }
 
     var nonEmptyChildren: [String] = []
@@ -380,13 +793,23 @@ extension CSSOM {
     var result: [String] = []
     result.reserveCapacity(nonEmptyChildren.count)
     for trimmedChild in nonEmptyChildren {
-      let (expanded, replaced) = scanAmpersands(trimmedChild, replacingWith: parentExpr)
-      if replaced {
+      let inspection = inspectAmpersands(trimmedChild)
+      if inspection.count > 0 {
+        let replacement: String
+        if let rawSingle = singleParent, inspection.isSingleLeadingSafe {
+          replacement = rawSingle
+        } else {
+          replacement = wrappedParentExpr
+        }
+        let (expanded, _) = scanAmpersands(trimmedChild, replacingWith: replacement)
         result.append(expanded)
-      } else if stringStartsWith(trimmedChild, ":") || stringStartsWith(trimmedChild, "[") {
-        result.append("\(parentExpr)\(trimmedChild)")
       } else {
-        result.append("\(parentExpr) \(trimmedChild)")
+        let prefix = singleParent ?? wrappedParentExpr
+        if stringStartsWith(trimmedChild, ":") || stringStartsWith(trimmedChild, "[") {
+          result.append("\(prefix)\(trimmedChild)")
+        } else {
+          result.append("\(prefix) \(trimmedChild)")
+        }
       }
     }
     return stringJoin(result, separator: ", ")

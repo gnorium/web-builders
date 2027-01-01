@@ -94,6 +94,18 @@ final class EmbeddedCSSBuildersTests: XCTestCase {
       source.contains(#"CSS.Property("contain-intrinsic-block-size", stringJoin(["auto ", length.value], separator: ""))"#),
       "containIntrinsicBlockSize(auto:) must compose its value with stringJoin"
     )
+    XCTAssertFalse(
+      source.contains("func borderRadius(_ value: CSS.Keyword.None)"),
+      "border-radius does not accept the `none` keyword"
+    )
+    XCTAssertFalse(
+      source.contains("func minWidth(_ value: CSS.Keyword.None)"),
+      "min-width does not accept the `none` keyword"
+    )
+    XCTAssertFalse(
+      source.contains("func minHeight(_ value: CSS.Keyword.None)"),
+      "min-height does not accept the `none` keyword"
+    )
 
     let forbidden = [
       " + ",

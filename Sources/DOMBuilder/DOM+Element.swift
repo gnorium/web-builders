@@ -6,7 +6,13 @@ extension DOM {
     public let ns: DOM.Namespace
     public let tag: String
     public var attributes: [(String, String)]
-    public var children: [Node]
+    public var children: [Node] {
+      didSet {
+        if Self.isHTMLVoidElement(tag: tag, ns: ns), !children.isEmpty {
+          children = []
+        }
+      }
+    }
     public let selfClosing: Bool
     public let inline: Bool
     /// Structured child shape elements retained for non-HTML exports (e.g.
@@ -32,12 +38,18 @@ extension DOM {
       selfClosing: Bool = false,
       inline: Bool = false
     ) {
+      let validTag = Self.isValidTagName(tag) ? tag : ""
+      let isHTMLVoid = Self.isHTMLVoidElement(tag: validTag, ns: ns)
       self.ns = ns
       // An invalid name makes this node inert. Never emit a partial tag.
-      self.tag = Self.isValidTagName(tag) ? tag : ""
+      self.tag = validTag
       self.attributes = Self.normalizedAttributes(attributes.filter { Self.isValidAttributeName($0.0) }, ns: ns)
-      self.children = children
-      self.selfClosing = selfClosing
+      self.children = isHTMLVoid ? [] : children
+      if case .html = ns {
+        self.selfClosing = isHTMLVoid
+      } else {
+        self.selfClosing = selfClosing
+      }
       self.inline = inline
       super.init()
     }
@@ -99,7 +111,8 @@ extension DOM {
         out.append("</"); out.append(tag); out.append(">")
         return
       }
-      if selfClosing {
+      let flatChildren = Self.flattenFragments(children)
+      if shouldRenderSelfClosing(flatChildren: flatChildren) {
         out.append("<"); out.append(tag); writeAttributes(to: &out); out.append("/>")
         return
       }
@@ -112,7 +125,6 @@ extension DOM {
       // as written, and still does.
       let preservesLeadingNewline = Self.isWhitespacePreservingHTMLTag(tag, ns: ns)
       let preserves = preserveWhitespace || preservesLeadingNewline
-      let flatChildren = Self.flattenFragments(children)
       let isPacked = packed || preserves || inline || Self.containsDirectText(flatChildren)
       // A static icon: its shapes once, as the page's symbol (`IconSprite`).
       if tag == "svg", let sprite = IconSprite.current {
@@ -322,6 +334,77 @@ extension DOM {
       isValidMarkupName(name)
     }
 
+    /// Whether `tag` is an HTML void element (ASCII case-insensitive), which
+    /// cannot have children and never emits a closing tag.
+    public static func isHTMLVoidTag(_ tag: String) -> Bool {
+      let lower = asciiLowercased(tag)
+      guard let first = lower.utf8.first else { return false }
+      switch first {
+      case 97:  // 'a'
+        return stringEquals(lower, "area")
+      case 98:  // 'b'
+        return stringEquals(lower, "base")
+          || stringEquals(lower, "basefont")
+          || stringEquals(lower, "bgsound")
+          || stringEquals(lower, "br")
+      case 99:  // 'c'
+        return stringEquals(lower, "col")
+      case 101:  // 'e'
+        return stringEquals(lower, "embed")
+      case 102:  // 'f'
+        return stringEquals(lower, "frame")
+      case 104:  // 'h'
+        return stringEquals(lower, "hr")
+      case 105:  // 'i'
+        return stringEquals(lower, "img") || stringEquals(lower, "input")
+      case 107:  // 'k'
+        return stringEquals(lower, "keygen")
+      case 108:  // 'l'
+        return stringEquals(lower, "link")
+      case 109:  // 'm'
+        return stringEquals(lower, "meta")
+      case 112:  // 'p'
+        return stringEquals(lower, "param")
+      case 115:  // 's'
+        return stringEquals(lower, "source")
+      case 116:  // 't'
+        return stringEquals(lower, "track")
+      case 119:  // 'w'
+        return stringEquals(lower, "wbr")
+      default:
+        return false
+      }
+    }
+
+    internal static func isHTMLVoidElement(tag: String, ns: DOM.Namespace) -> Bool {
+      guard case .html = ns else { return false }
+      return isHTMLVoidTag(tag)
+    }
+
+    /// Centralized closing behavior shared across server and client serializers:
+    /// HTML elements derive void status solely from their ASCII-lowercased tag name
+    /// (non-void HTML elements always emit closing tags); foreign SVG/MathML elements
+    /// use self-closing syntax only when requested and empty.
+    internal func shouldRenderSelfClosing(flatChildren: [Node]) -> Bool {
+      if case .html = ns {
+        return Self.isHTMLVoidTag(tag)
+      }
+      guard selfClosing && flatChildren.isEmpty else { return false }
+      #if SERVER
+        if stringEquals(tag, "svg"), staticSpriteSymbol != nil { return false }
+      #endif
+      return true
+    }
+
+    /// Whether a live browser `Element.tagName` preserves case (foreign SVG/MathML/XML)
+    /// rather than HTML's ASCII-uppercased `tagName` in an HTML document.
+    internal static func isForeignLiveTagName(_ rawTag: String) -> Bool {
+      for byte in rawTag.utf8 where byte >= 0x61 && byte <= 0x7A {
+        return true
+      }
+      return false
+    }
+
     /// HTML syntax delimiters, controls and Unicode noncharacters are forbidden.
     /// Colons are valid in qualified names such as xlink:href.
     private static func isValidMarkupName(_ name: String) -> Bool {
@@ -378,8 +461,7 @@ extension DOM {
 
     /// Deduplicates HTML attributes case-insensitively (ASCII, last-write-wins)
     /// while leaving foreign-element attributes untouched.
-    @usableFromInline
-    internal static func normalizedAttributes(
+    package static func normalizedAttributes(
       _ attrs: [(String, String)], ns: DOM.Namespace
     ) -> [(String, String)] {
       guard case .html = ns, !attrs.isEmpty else { return attrs }
@@ -573,6 +655,26 @@ extension DOM {
 
     public override var nodeType: HTML.NodeType { .elementNode }
 
+    /// Returns the current value of attribute `name`, reading from the live
+    /// browser DOM for hydrated client elements (`id >= 0`) and from stored
+    /// `attributes` for virtual and server elements.
+    open func currentAttributeValue(_ name: String) -> String? {
+      #if CLIENT
+        if id >= 0 {
+          return getAttribute(name)
+        }
+      #endif
+      let normalized = normalizedAttributeName(name)
+      var index = attributes.count - 1
+      while index >= 0 {
+        if stringEquals(normalizedAttributeName(attributes[index].0), normalized) {
+          return attributes[index].1
+        }
+        index -= 1
+      }
+      return nil
+    }
+
     @discardableResult
     open func addingAttribute(_ key: String, _ value: String) -> Self {
       guard Self.isValidAttributeName(key) else { return self }
@@ -675,9 +777,7 @@ extension DOM {
       }
 
       internal static func appendLiveFragmentHTML(id: Int32, to out: inout [UInt8]) {
-        for child in readLiveFragmentChildren(id: id) {
-          appendRenderedHTML(child, to: &out)
-        }
+        appendRenderedLiveNode(id: id, reader: BridgeLiveDOMReader(), to: &out)
       }
 
       public var outerHTML: String {
@@ -1098,48 +1198,574 @@ public func escapeHTMLTextContent(_ value: String) -> String {
   #endif
 }
 
+private func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
+  for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && (byte == 34 || byte == 13)) {
+    return true
+  }
+  return false
+}
+
+private func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to out: inout [UInt8]) {
+  out.reserveCapacity(out.count + value.utf8.count + (value.utf8.count >> 3) + 16)
+  for byte in value.utf8 {
+    if byte == 38 {
+      out.append(38); out.append(97); out.append(109); out.append(112); out.append(59)  // &amp;
+    } else if byte == 60 {
+      out.append(38); out.append(108); out.append(116); out.append(59)  // &lt;
+    } else if byte == 62 {
+      out.append(38); out.append(103); out.append(116); out.append(59)  // &gt;
+    } else if quotes && byte == 34 {
+      out.append(38); out.append(113); out.append(117); out.append(111); out.append(116); out.append(59)  // &quot;
+    } else if quotes && byte == 13 {
+      out.append(38); out.append(35); out.append(49); out.append(51); out.append(59)  // &#13;
+    } else {
+      out.append(byte)
+    }
+  }
+}
+
 #if !SERVER
-  private func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
-    for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && (byte == 34 || byte == 13)) {
-      return true
-    }
-    return false
-  }
-
-  private func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to out: inout [UInt8]) {
-    out.reserveCapacity(out.count + value.utf8.count + (value.utf8.count >> 3) + 16)
-    for byte in value.utf8 {
-      if byte == 38 {
-        out.append(38); out.append(97); out.append(109); out.append(112); out.append(59)  // &amp;
-      } else if byte == 60 {
-        out.append(38); out.append(108); out.append(116); out.append(59)  // &lt;
-      } else if byte == 62 {
-        out.append(38); out.append(103); out.append(116); out.append(59)  // &gt;
-      } else if quotes && byte == 34 {
-        out.append(38); out.append(113); out.append(117); out.append(111); out.append(116); out.append(59)  // &quot;
-      } else if quotes && byte == 13 {
-        out.append(38); out.append(35); out.append(49); out.append(51); out.append(59)  // &#13;
-      } else {
-        out.append(byte)
-      }
-    }
-  }
-
   private func escapeHTMLBytes(_ value: String, quotes: Bool) -> String {
     guard hasHTMLSpecialByte(value, quotes: quotes) else { return value }
     var bytes: [UInt8] = []
     appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &bytes)
     return String(decoding: bytes, as: UTF8.self)
   }
+#endif
 
-  /// Appends `value`'s UTF-8 bytes to `out` with `&`, `<`, and `>` (and `"` when
-  /// `quotes` is true) escaped in a single pass with zero intermediate copies.
-  internal func appendEscapedHTMLBytes(_ value: String, quotes: Bool, to out: inout [UInt8]) {
-    if !hasHTMLSpecialByte(value, quotes: quotes) {
-      out.append(contentsOf: value.utf8)
-      return
+/// Appends `value`'s UTF-8 bytes to `out` with `&`, `<`, and `>` (and `"` and CR when
+/// `quotes` is true) escaped in a single pass with zero intermediate copies.
+internal func appendEscapedHTMLBytes(_ value: String, quotes: Bool, to out: inout [UInt8]) {
+  if !hasHTMLSpecialByte(value, quotes: quotes) {
+    out.append(contentsOf: value.utf8)
+    return
+  }
+  appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &out)
+}
+
+internal protocol LiveDOMReading {
+  func nodeType(of id: Int32) -> Int32
+  func tagName(of id: Int32) -> String
+  func attributeNames(of id: Int32) -> String?
+  func attributeValue(of id: Int32, name: String) -> String?
+  func textContent(of id: Int32) -> String
+  func innerHTML(of id: Int32) -> String
+  func childIDs(of id: Int32) -> [Int32]
+}
+
+private enum LiveRenderFrame {
+  case node(Int32)
+  case closeTag(String)
+}
+
+private func liveChildrenStartWithNewline<R: LiveDOMReading>(_ childIDs: [Int32], reader: R) -> Bool {
+  var stack: [Int32] = []
+  var i = childIDs.count - 1
+  while i >= 0 {
+    stack.append(childIDs[i])
+    i -= 1
+  }
+  while let currentID = stack.popLast() {
+    let kind = reader.nodeType(of: currentID)
+    if kind == 3 {
+      let text = reader.textContent(of: currentID)
+      if let first = text.utf8.first {
+        return first == 0x0A || first == 0x0D
+      }
+    } else if kind == 11 {
+      let nested = reader.childIDs(of: currentID)
+      var j = nested.count - 1
+      while j >= 0 {
+        stack.append(nested[j])
+        j -= 1
+      }
+    } else {
+      return false
     }
-    appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &out)
+  }
+  return false
+}
+
+/// Serializes a live browser-backed DOM subtree iteratively without mutating
+/// the live document, routing every descendant `<script>` and `<style>` (as
+/// well as `<template>` contents) through `DOM.Element.sanitizedRawText`.
+internal func appendRenderedLiveNode<R: LiveDOMReading>(
+  id rootID: Int32,
+  reader: R,
+  to out: inout [UInt8]
+) {
+  guard rootID >= 0 else { return }
+  var stack: [LiveRenderFrame] = [.node(rootID)]
+  stack.reserveCapacity(64)
+  while let frame = stack.popLast() {
+    switch frame {
+    case .closeTag(let tag):
+      out.append(60)  // '<'
+      out.append(47)  // '/'
+      out.append(contentsOf: tag.utf8)
+      out.append(62)  // '>'
+    case .node(let nodeID):
+      let kind = reader.nodeType(of: nodeID)
+      if kind == 3 {
+        appendEscapedHTMLBytes(reader.textContent(of: nodeID), quotes: false, to: &out)
+      } else if kind == 8 {
+        let content = reader.textContent(of: nodeID)
+        out.append(contentsOf: [60, 33, 45, 45])  // <!--
+        out.append(contentsOf: DOM.Comment.sanitizeHTMLComment(content).utf8)
+        out.append(contentsOf: [45, 45, 62])  // -->
+      } else if kind == 11 {
+        let children = reader.childIDs(of: nodeID)
+        var i = children.count - 1
+        while i >= 0 {
+          stack.append(.node(children[i]))
+          i -= 1
+        }
+      } else if kind == 1 {
+        let rawTag = reader.tagName(of: nodeID)
+        let isForeign = DOM.Element.isForeignLiveTagName(rawTag)
+        let ns: DOM.Namespace = isForeign ? .svg : .html
+        let tag = isForeign ? rawTag : DOM.Element.asciiLowercased(rawTag)
+        guard DOM.Element.isValidTagName(tag) else { continue }
+
+        var rawAttrs: [(String, String)] = []
+        if let names = reader.attributeNames(of: nodeID), !stringIsEmpty(names) {
+          for name in stringSplit(names, separator: " ") where DOM.Element.isValidAttributeName(name) {
+            if let value = reader.attributeValue(of: nodeID, name: name) {
+              rawAttrs.append((name, value))
+            }
+          }
+        }
+        let attrs = DOM.Element.normalizedAttributes(rawAttrs, ns: ns)
+
+        out.append(60)  // '<'
+        out.append(contentsOf: tag.utf8)
+        for attr in attrs {
+          guard DOM.Element.isValidAttributeName(attr.0) else { continue }
+          out.append(32)  // ' '
+          out.append(contentsOf: attr.0.utf8)
+          out.append(61)  // '='
+          out.append(34)  // '"'
+          appendEscapedHTMLBytes(attr.1, quotes: true, to: &out)
+          out.append(34)  // '"'
+        }
+
+        if DOM.Element.isRawTextTag(tag) {
+          let children = reader.childIDs(of: nodeID)
+          var bodyBuf = StringBuffer()
+          if children.isEmpty {
+            let text = reader.textContent(of: nodeID)
+            if !stringIsEmpty(text) { bodyBuf.append(text) }
+          } else {
+            for childID in children {
+              if reader.nodeType(of: childID) == 3 {
+                bodyBuf.append(reader.textContent(of: childID))
+              } else {
+                var childBytes: [UInt8] = []
+                appendRenderedLiveNode(id: childID, reader: reader, to: &childBytes)
+                bodyBuf.append(String(decoding: childBytes, as: UTF8.self))
+              }
+            }
+          }
+          let sanitized = DOM.Element.sanitizedRawText(
+            tag: tag, attributes: attrs, body: bodyBuf.build()
+          ) ?? ""
+          out.append(62)  // '>'
+          out.append(contentsOf: sanitized.utf8)
+          out.append(60); out.append(47)  // "</"
+          out.append(contentsOf: tag.utf8)
+          out.append(62)  // '>'
+          continue
+        }
+
+        if !isForeign && DOM.Element.isHTMLVoidTag(tag) {
+          out.append(47)  // '/'
+          out.append(62)  // '>'
+          continue
+        }
+
+        out.append(62)  // '>'
+        let children = reader.childIDs(of: nodeID)
+        if !isForeign && stringEquals(tag, "template") && children.isEmpty {
+          let rawInner = reader.innerHTML(of: nodeID)
+          if !stringIsEmpty(rawInner) {
+            let sanitizedInner = DOM.Element.sanitizeRawTextElementsInMarkup(rawInner)
+            out.append(contentsOf: sanitizedInner.utf8)
+          }
+          out.append(60); out.append(47)
+          out.append(contentsOf: tag.utf8)
+          out.append(62)
+          continue
+        }
+
+        if !isForeign && DOM.Element.isWhitespacePreservingHTMLTag(tag, ns: .html) {
+          if liveChildrenStartWithNewline(children, reader: reader) {
+            out.append(10)  // '\n'
+          }
+        }
+
+        if children.isEmpty {
+          out.append(60); out.append(47)
+          out.append(contentsOf: tag.utf8)
+          out.append(62)
+        } else {
+          stack.append(.closeTag(tag))
+          var i = children.count - 1
+          while i >= 0 {
+            stack.append(.node(children[i]))
+            i -= 1
+          }
+        }
+      }
+    }
+  }
+}
+
+extension DOM.Element {
+  private static func isHTMLMarkupSpace(_ b: UInt8) -> Bool {
+    b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C
+  }
+
+  private static func isHTMLTagNameByte(_ b: UInt8) -> Bool {
+    (b >= 0x41 && b <= 0x5A)
+      || (b >= 0x61 && b <= 0x7A)
+      || (b >= 0x30 && b <= 0x39)
+      || b == 0x2D || b == 0x3A || b == 0x5F
+  }
+
+  private static func matchesASCIIPrefixCaseInsensitive(
+    _ bytes: [UInt8], at index: Int, literal: [UInt8]
+  ) -> Bool {
+    guard index + literal.count <= bytes.count else { return false }
+    var k = 0
+    while k < literal.count {
+      let b = bytes[index + k]
+      let lower = (b >= 0x41 && b <= 0x5A) ? (b + 32) : b
+      if lower != literal[k] { return false }
+      k += 1
+    }
+    return true
+  }
+
+  private static func decodeBasicHTMLEntities(_ text: String) -> String {
+    guard stringContains(text, "&") else { return text }
+    var out = stringReplace(text, "&quot;", "\"")
+    out = stringReplace(out, "&apos;", "'")
+    out = stringReplace(out, "&#39;", "'")
+    out = stringReplace(out, "&#34;", "\"")
+    out = stringReplace(out, "&lt;", "<")
+    out = stringReplace(out, "&gt;", ">")
+    out = stringReplace(out, "&amp;", "&")
+    return out
+  }
+
+  private static func parseStartTagAttributes(_ bytes: [UInt8], from start: Int, to end: Int) -> [(String, String)] {
+    var attrs: [(String, String)] = []
+    var i = start
+    while i < end {
+      while i < end && (isHTMLMarkupSpace(bytes[i]) || bytes[i] == 0x2F) { i += 1 }
+      guard i < end else { break }
+      let nameStart = i
+      while i < end && !isHTMLMarkupSpace(bytes[i]) && bytes[i] != 0x3D && bytes[i] != 0x2F && bytes[i] != 0x3E {
+        i += 1
+      }
+      guard i > nameStart else { i += 1; continue }
+      let name = String(decoding: bytes[nameStart..<i], as: UTF8.self)
+      while i < end && isHTMLMarkupSpace(bytes[i]) { i += 1 }
+      var value = ""
+      if i < end && bytes[i] == 0x3D {
+        i += 1
+        while i < end && isHTMLMarkupSpace(bytes[i]) { i += 1 }
+        if i < end && (bytes[i] == 0x22 || bytes[i] == 0x27) {
+          let q = bytes[i]
+          i += 1
+          let valStart = i
+          while i < end && bytes[i] != q { i += 1 }
+          value = decodeBasicHTMLEntities(String(decoding: bytes[valStart..<i], as: UTF8.self))
+          if i < end { i += 1 }
+        } else {
+          let valStart = i
+          while i < end && !isHTMLMarkupSpace(bytes[i]) && bytes[i] != 0x3E { i += 1 }
+          value = decodeBasicHTMLEntities(String(decoding: bytes[valStart..<i], as: UTF8.self))
+        }
+      }
+      if isValidAttributeName(name) {
+        attrs.append((name, value))
+      }
+    }
+    return normalizedAttributes(attrs, ns: .html)
+  }
+
+  private static func isOpaqueVerbatimTag(_ lowerTag: String) -> Bool {
+    stringEquals(lowerTag, "textarea")
+      || stringEquals(lowerTag, "title")
+      || stringEquals(lowerTag, "xmp")
+      || stringEquals(lowerTag, "iframe")
+      || stringEquals(lowerTag, "noembed")
+      || stringEquals(lowerTag, "noframes")
+      || stringEquals(lowerTag, "noscript")
+  }
+
+  /// Sanitizes every `<script>` and `<style>` element inside serialized
+  /// `<template>` innerHTML according to its final attributes so reparsing
+  /// cannot prematurely close raw-text blocks.
+  internal static func sanitizeRawTextElementsInMarkup(_ markup: String) -> String {
+    let bytes = Array(markup.utf8)
+    let scriptOpen: [UInt8] = [0x3C, 0x73, 0x63, 0x72, 0x69, 0x70, 0x74]  // "<script"
+    let styleOpen: [UInt8] = [0x3C, 0x73, 0x74, 0x79, 0x6C, 0x65]         // "<style"
+
+    var mayContainRawTag = false
+    var scan = 0
+    while scan < bytes.count {
+      if bytes[scan] == 0x3C {
+        if matchesASCIIPrefixCaseInsensitive(bytes, at: scan, literal: scriptOpen)
+          || matchesASCIIPrefixCaseInsensitive(bytes, at: scan, literal: styleOpen)
+        {
+          mayContainRawTag = true
+          break
+        }
+      }
+      scan += 1
+    }
+    guard mayContainRawTag else { return markup }
+
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count + 32)
+    var i = 0
+    while i < bytes.count {
+      // Preserve HTML comments verbatim.
+      if bytes[i] == 0x3C, i + 3 < bytes.count,
+        bytes[i + 1] == 0x21, bytes[i + 2] == 0x2D, bytes[i + 3] == 0x2D
+      {
+        let start = i
+        i += 4
+        var closed = false
+        while i + 2 < bytes.count {
+          if bytes[i] == 0x2D && bytes[i + 1] == 0x2D && bytes[i + 2] == 0x3E {
+            i += 3
+            closed = true
+            break
+          }
+          i += 1
+        }
+        if !closed { i = bytes.count }
+        out.append(contentsOf: bytes[start..<i])
+        continue
+      }
+
+      if bytes[i] == 0x3C, i + 1 < bytes.count, isHTMLTagNameByte(bytes[i + 1]) {
+        let tagOpenStart = i
+        var nameEnd = i + 1
+        while nameEnd < bytes.count && isHTMLTagNameByte(bytes[nameEnd]) {
+          nameEnd += 1
+        }
+        let rawTagName = String(decoding: bytes[(i + 1)..<nameEnd], as: UTF8.self)
+        let lowerTag = asciiLowercased(rawTagName)
+
+        // Find end of start tag respecting quoted attribute values.
+        var tagEnd = nameEnd
+        var attrQuote: UInt8 = 0
+        while tagEnd < bytes.count {
+          let b = bytes[tagEnd]
+          if attrQuote != 0 {
+            if b == attrQuote { attrQuote = 0 }
+          } else if b == 0x22 || b == 0x27 {
+            attrQuote = b
+          } else if b == 0x3E {
+            break
+          }
+          tagEnd += 1
+        }
+        guard tagEnd < bytes.count else {
+          out.append(contentsOf: bytes[tagOpenStart..<bytes.count])
+          break
+        }
+        let bodyStart = tagEnd + 1
+        let isScript = stringEquals(lowerTag, "script")
+        let isStyle = stringEquals(lowerTag, "style")
+
+        if isScript || isStyle || isOpaqueVerbatimTag(lowerTag) {
+          let closePrefix: [UInt8] = [0x3C, 0x2F] + Array(lowerTag.utf8)
+          let attrs = (isScript || isStyle)
+            ? parseStartTagAttributes(bytes, from: nameEnd, to: tagEnd)
+            : []
+          var isJSON = false
+          if isScript {
+            for (k, v) in attrs.reversed() where stringEquals(asciiLowercased(k), "type") {
+              isJSON = isJSONScriptType(v)
+              break
+            }
+          }
+
+          var closeStart = -1
+          var closeEnd = -1
+          var fallbackCloseStart = -1
+          var fallbackCloseEnd = -1
+          var j = bodyStart
+          var strQuote: UInt8 = 0
+          var escaped = false
+          var inLineComment = false
+          var inBlockComment = false
+
+          while j < bytes.count {
+            let b = bytes[j]
+            if bytes[j] == 0x3C,
+              matchesASCIIPrefixCaseInsensitive(bytes, at: j, literal: closePrefix)
+            {
+              let afterName = j + closePrefix.count
+              if afterName < bytes.count
+                && (bytes[afterName] == 0x3E || isHTMLMarkupSpace(bytes[afterName]) || bytes[afterName] == 0x2F)
+              {
+                var endOfClose = afterName
+                while endOfClose < bytes.count && bytes[endOfClose] != 0x3E { endOfClose += 1 }
+                if endOfClose < bytes.count {
+                  fallbackCloseStart = j
+                  fallbackCloseEnd = endOfClose + 1
+                  if !isScript && !isStyle {
+                    closeStart = j
+                    closeEnd = endOfClose + 1
+                    break
+                  }
+                  if strQuote == 0 && !inLineComment && !inBlockComment {
+                    closeStart = j
+                    closeEnd = endOfClose + 1
+                    break
+                  }
+                }
+              }
+            }
+
+            if isScript || isStyle {
+              if inLineComment {
+                if b == 0x0A || b == 0x0D { inLineComment = false }
+              } else if inBlockComment {
+                if b == 0x2A && j + 1 < bytes.count && bytes[j + 1] == 0x2F {
+                  inBlockComment = false
+                  j += 2
+                  continue
+                }
+              } else if strQuote != 0 {
+                if escaped {
+                  escaped = false
+                } else if b == 0x5C {
+                  escaped = true
+                } else if b == strQuote {
+                  strQuote = 0
+                }
+              } else {
+                if isJSON {
+                  if b == 0x22 { strQuote = b }
+                } else if isStyle {
+                  if b == 0x22 || b == 0x27 {
+                    strQuote = b
+                  } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2A {
+                    inBlockComment = true
+                    j += 2
+                    continue
+                  }
+                } else {
+                  if b == 0x22 || b == 0x27 || b == 0x60 {
+                    strQuote = b
+                  } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2F {
+                    inLineComment = true
+                    j += 2
+                    continue
+                  } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2A {
+                    inBlockComment = true
+                    j += 2
+                    continue
+                  }
+                }
+              }
+            }
+            j += 1
+          }
+
+          if closeStart < 0 {
+            closeStart = fallbackCloseStart
+            closeEnd = fallbackCloseEnd
+          }
+
+          out.append(contentsOf: bytes[tagOpenStart..<bodyStart])
+          if isScript || isStyle {
+            let bodySliceEnd = closeStart >= 0 ? closeStart : bytes.count
+            let rawBody = String(decoding: bytes[bodyStart..<bodySliceEnd], as: UTF8.self)
+            let safeBody = sanitizedRawText(tag: lowerTag, attributes: attrs, body: rawBody) ?? rawBody
+            out.append(contentsOf: safeBody.utf8)
+            if closeStart >= 0 {
+              out.append(contentsOf: bytes[closeStart..<closeEnd])
+              i = closeEnd
+            } else {
+              i = bytes.count
+            }
+          } else {
+            let nextIndex = closeEnd >= 0 ? closeEnd : bytes.count
+            out.append(contentsOf: bytes[bodyStart..<nextIndex])
+            i = nextIndex
+          }
+          continue
+        }
+
+        out.append(contentsOf: bytes[tagOpenStart..<bodyStart])
+        i = bodyStart
+        continue
+      }
+
+      out.append(bytes[i])
+      i += 1
+    }
+    return String(decoding: out, as: UTF8.self)
+  }
+}
+
+#if CLIENT
+  private struct BridgeLiveDOMReader: LiveDOMReading {
+    func nodeType(of id: Int32) -> Int32 {
+      dom_nodeType(id)
+    }
+
+    func tagName(of id: Int32) -> String {
+      readBridgeString(initialCapacity: 64) { element_getTagName(id, $0, $1) } ?? ""
+    }
+
+    func attributeNames(of id: Int32) -> String? {
+      readBridgeString(initialCapacity: 256) { dom_getAttributeNames(id, $0, $1) }
+    }
+
+    func attributeValue(of id: Int32, name: String) -> String? {
+      var nameBuffer = Array(name.utf8)
+      nameBuffer.append(0)
+      return nameBuffer.withUnsafeBufferPointer { nameBufPtr in
+        nameBufPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: nameBuffer.count) {
+          pointer in
+          let nameLen = Int32(nameBuffer.count - 1)
+          return readBridgeString(initialCapacity: 4096) {
+            element_getAttribute(id, pointer, nameLen, $0, $1)
+          }
+        }
+      }
+    }
+
+    func textContent(of id: Int32) -> String {
+      DOM.Element.readNodeTextContent(id: id)
+    }
+
+    func innerHTML(of id: Int32) -> String {
+      readBridgeString(initialCapacity: 4096) { element_getInnerHTML(id, $0, $1) } ?? ""
+    }
+
+    func childIDs(of id: Int32) -> [Int32] {
+      guard id >= 0 else { return [] }
+      let walker = dom_createTreeWalker(id, -1)
+      guard walker >= 0 else { return [] }
+      defer { dom_objectRelease(walker) }
+      var children: [Int32] = []
+      var childID = dom_treeWalkerFirstChild(walker)
+      while childID >= 0 {
+        children.append(childID)
+        childID = dom_treeWalkerNextSibling(walker)
+      }
+      return children
+    }
   }
 #endif
 
@@ -1175,25 +1801,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
           }
         } else if let element = node as? DOM.Element {
           if element.id >= 0 {
-            let tag = DOM.Element.effectiveTag(of: element)
-            guard DOM.Element.isValidTagName(tag) else { continue }
-            if stringEquals(tag, "script") || stringEquals(tag, "style") {
-              // The browser's outerHTML writes live raw text verbatim. Route
-              // the body through the same serializer as Swift-built nodes.
-              guard let names = readBridgeString(initialCapacity: 256, {
-                dom_getAttributeNames(element.id, $0, $1)
-              }) else { continue }
-              var attributes: [(String, String)] = []
-              for name in stringSplit(names, separator: " ") where DOM.Element.isValidAttributeName(name) {
-                if let value = element.getAttribute(name) { attributes.append((name, value)) }
-              }
-              let snapshot = DOM.Element(
-                ns: .html, tag: tag, attributes: attributes, children: [DOM.Text(element.innerHTML)]
-              )
-              stack.append(.node(snapshot, packed: parentPacked, preserveWhitespace: parentPreserve))
-            } else {
-              out.append(contentsOf: element.outerHTML.utf8)
-            }
+            appendRenderedLiveNode(id: element.id, reader: BridgeLiveDOMReader(), to: &out)
             continue
           }
           let effectiveTag = element.tag
@@ -1213,48 +1821,50 @@ public func escapeHTMLTextContent(_ value: String) -> String {
             out.append(62)
             out.append(contentsOf: body.utf8)
             stack.append(.closeTag(effectiveTag))
-          } else if element.selfClosing {
-            out.append(47)  // '/'
-            out.append(62)  // '>'
           } else {
-            out.append(62)  // '>'
             let children = DOM.Element.flattenFragments(element.children)
-            let preservesLeadingNewline =
-              DOM.Element.isWhitespacePreservingHTMLTag(effectiveTag, ns: element.ns)
-            if preservesLeadingNewline && DOM.Element.startsWithNewline(children) {
-              out.append(10)  // '\n'
-            }
-            if children.isEmpty {
-              out.append(60)  // '<'
+            if element.shouldRenderSelfClosing(flatChildren: children) {
               out.append(47)  // '/'
-              out.append(contentsOf: effectiveTag.utf8)
-              out.append(62)  // '>'
-            } else if children.count == 1, let text = children[0] as? DOM.Text {
-              if text.id >= 0 {
-                appendEscapedHTMLBytes(DOM.Element.readNodeTextContent(id: text.id), quotes: false, to: &out)
-              } else if text.isRaw {
-                out.append(contentsOf: text.content.utf8)
-              } else {
-                appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
-              }
-              out.append(60)  // '<'
-              out.append(47)  // '/'
-              out.append(contentsOf: effectiveTag.utf8)
               out.append(62)  // '>'
             } else {
-              stack.append(.closeTag(effectiveTag))
-              let preserves = parentPreserve || preservesLeadingNewline
-              let isPacked =
-                parentPacked || preserves || element.inline
-                || DOM.Element.containsDirectText(children)
-              var i = children.count - 1
-              while i >= 0 {
-                let child = children[i]
-                stack.append(.node(child, packed: preserves, preserveWhitespace: preserves))
-                if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
-                  stack.append(.space)
+              out.append(62)  // '>'
+              let preservesLeadingNewline =
+                DOM.Element.isWhitespacePreservingHTMLTag(effectiveTag, ns: element.ns)
+              if preservesLeadingNewline && DOM.Element.startsWithNewline(children) {
+                out.append(10)  // '\n'
+              }
+              if children.isEmpty {
+                out.append(60)  // '<'
+                out.append(47)  // '/'
+                out.append(contentsOf: effectiveTag.utf8)
+                out.append(62)  // '>'
+              } else if children.count == 1, let text = children[0] as? DOM.Text {
+                if text.id >= 0 {
+                  appendEscapedHTMLBytes(DOM.Element.readNodeTextContent(id: text.id), quotes: false, to: &out)
+                } else if text.isRaw {
+                  out.append(contentsOf: text.content.utf8)
+                } else {
+                  appendEscapedHTMLBytes(text.content, quotes: false, to: &out)
                 }
-                i -= 1
+                out.append(60)  // '<'
+                out.append(47)  // '/'
+                out.append(contentsOf: effectiveTag.utf8)
+                out.append(62)  // '>'
+              } else {
+                stack.append(.closeTag(effectiveTag))
+                let preserves = parentPreserve || preservesLeadingNewline
+                let isPacked =
+                  parentPacked || preserves || element.inline
+                  || DOM.Element.containsDirectText(children)
+                var i = children.count - 1
+                while i >= 0 {
+                  let child = children[i]
+                  stack.append(.node(child, packed: preserves, preserveWhitespace: preserves))
+                  if !isPacked && i > 0 && DOM.Element.spaced(children[i - 1], child) {
+                    stack.append(.space)
+                  }
+                  i -= 1
+                }
               }
             }
           }

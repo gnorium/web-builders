@@ -95,14 +95,18 @@ public indirect enum JSStatement: JSContent {
 
     case .function(let name, let params, let body):
       let paramList = params.joinedString(separator: ", ")
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 {
-          bodyLines = "\(bodyLines)\n"
-        }
-      }
-      return "\(ind)function \(name)(\(paramList)) {\n\(bodyLines)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("function ")
+      out.append(name)
+      out.append("(")
+      out.append(paramList)
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
 
     case .comment(let text):
       if stringIsEmpty(text) {
@@ -143,56 +147,71 @@ public indirect enum JSStatement: JSContent {
       return stringJoin(rendered, separator: "\n")
 
     case .block(let statements):
-      var result = ""
-      for (index, item) in statements.enumerated() {
-        result = "\(result)\(item.render(indent: clampedIndent))"
-        if index < statements.count - 1 {
-          result = "\(result)\n"
-        }
-      }
-      return result
+      var out = StringBuffer()
+      appendJSStatements(statements, indent: clampedIndent, to: &out)
+      return out.build()
 
     case .`if`(let condition, let thenBlock, let elseBlock):
-      var result = "\(ind)if (\(condition.build())) {\n"
-      for (index, item) in thenBlock.enumerated() {
-        result = "\(result)\(item.render(indent: clampedIndent + 1))"
-        if index < thenBlock.count - 1 { result = "\(result)\n" }
-      }
-      result = "\(result)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("if (")
+      out.append(condition.build())
+      out.append(") {\n")
+      appendJSStatements(thenBlock, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
       if let elseBlock = elseBlock {
-        result = "\(result) else {\n"
-        for (index, item) in elseBlock.enumerated() {
-          result = "\(result)\(item.render(indent: clampedIndent + 1))"
-          if index < elseBlock.count - 1 { result = "\(result)\n" }
-        }
-        result = "\(result)\n\(ind)}"
+        out.append(" else {\n")
+        appendJSStatements(elseBlock, indent: clampedIndent + 1, to: &out)
+        out.append("\n")
+        out.append(ind)
+        out.append("}")
       }
-      return result
+      return out.build()
 
     case .asyncFunction(let name, let params, let body):
       let paramList = params.joinedString(separator: ", ")
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
-      }
-      return "\(ind)async function \(name)(\(paramList)) {\n\(bodyLines)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("async function ")
+      out.append(name)
+      out.append("(")
+      out.append(paramList)
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
 
     case .`for`(let `init`, let condition, let increment, let body):
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
-      }
-      return "\(ind)for (\(`init`); \(condition.build()); \(increment)) {\n\(bodyLines)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("for (")
+      out.append(`init`)
+      out.append("; ")
+      out.append(condition.build())
+      out.append("; ")
+      out.append(increment)
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
 
     case .`while`(let condition, let body):
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
-      }
-      return "\(ind)while (\(condition.build())) {\n\(bodyLines)\n\(ind)}"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("while (")
+      out.append(condition.build())
+      out.append(") {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("}")
+      return out.build()
 
     case .tryBlock(let tryBody, let catchVar, let catchBody):
       return renderTry(
@@ -217,18 +236,69 @@ public indirect enum JSStatement: JSContent {
       )
 
     case .iife(let body):
-      var bodyLines = ""
-      for (index, item) in body.enumerated() {
-        bodyLines = "\(bodyLines)\(item.render(indent: clampedIndent + 1))"
-        if index < body.count - 1 { bodyLines = "\(bodyLines)\n" }
-      }
-      return "\(ind)(function() {\n\(bodyLines)\n\(ind)})();"
+      var out = StringBuffer()
+      out.append(ind)
+      out.append("(function() {\n")
+      appendJSStatements(body, indent: clampedIndent + 1, to: &out)
+      out.append("\n")
+      out.append(ind)
+      out.append("})();")
+      return out.build()
 
     case .await(let expr):
       return "\(ind)\(JSExpression.awaitExpression(expr).render(indent: clampedIndent));"
 
     case .raw(let content):
       return "\(ind)\(content)"
+    }
+  }
+
+  /// Renders this statement as the initializer clause of a classic `for (...; ...; ...)`
+  /// header, enforcing ECMAScript's `[~In]` grammar and `[lookahead != let []`
+  /// restriction while preserving declaration syntax outside parentheses.
+  func renderForInitializer() -> String {
+    switch self {
+    case .const(let name, let value):
+      let nameStr =
+        if case .identifier(let n) = name.expression { n } else { name.expression.build() }
+      return "const \(nameStr) = \(value.renderForInitializerAssignmentExpression(indent: 0))"
+    case .constDestructure(let names, let expr):
+      var nameStrs: [String] = []
+      nameStrs.reserveCapacity(names.count)
+      for name in names {
+        if case .identifier(let n) = name.expression {
+          nameStrs.append(n)
+        } else {
+          nameStrs.append(name.expression.build())
+        }
+      }
+      let destructure = "{ \(nameStrs.joinedString(separator: ", ")) }"
+      return "const \(destructure) = \(expr.renderForInitializerAssignmentExpression(indent: 0))"
+    case .`let`(let name, let value):
+      let nameStr =
+        if case .identifier(let n) = name.expression { n } else { name.expression.build() }
+      if let value = value {
+        return "let \(nameStr) = \(value.renderForInitializerAssignmentExpression(indent: 0))"
+      }
+      return "let \(nameStr)"
+    case .`var`(let name, let value):
+      let nameStr =
+        if case .identifier(let n) = name.expression { n } else { name.expression.build() }
+      if let value = value {
+        return "var \(nameStr) = \(value.renderForInitializerAssignmentExpression(indent: 0))"
+      }
+      return "var \(nameStr)"
+    case .expression(let expr):
+      let rendered = expr.render(indent: 0)
+      if expr.containsExposedInOperator || needsForInitializerExpressionParens(rendered) {
+        return "(\(rendered))"
+      }
+      return rendered
+    default:
+      let trimmedInit = stringTrim(render(indent: 0))
+      return stringEndsWith(trimmedInit, ";")
+        ? stringRemoveSuffix(trimmedInit, ";")
+        : trimmedInit
     }
   }
 }
@@ -241,33 +311,34 @@ private func renderTry(
   indent: Int
 ) -> String {
   let ind = stringRepeating("  ", count: indent)
-  var result = "\(ind)try {\n"
-  for (index, item) in tryBody.enumerated() {
-    result = "\(result)\(item.render(indent: indent + 1))"
-    if index < tryBody.count - 1 { result = "\(result)\n" }
-  }
-  result = "\(result)\n\(ind)}"
+  var out = StringBuffer()
+  out.append(ind)
+  out.append("try {\n")
+  appendJSStatements(tryBody, indent: indent + 1, to: &out)
+  out.append("\n")
+  out.append(ind)
+  out.append("}")
   if let catchBody = catchBody {
     if let catchVar = catchVar {
-      result = "\(result) catch (\(catchVar)) {\n"
+      out.append(" catch (")
+      out.append(catchVar)
+      out.append(") {\n")
     } else {
-      result = "\(result) catch {\n"
+      out.append(" catch {\n")
     }
-    for (index, item) in catchBody.enumerated() {
-      result = "\(result)\(item.render(indent: indent + 1))"
-      if index < catchBody.count - 1 { result = "\(result)\n" }
-    }
-    result = "\(result)\n\(ind)}"
+    appendJSStatements(catchBody, indent: indent + 1, to: &out)
+    out.append("\n")
+    out.append(ind)
+    out.append("}")
   }
   if let finallyBody = finallyBody {
-    result = "\(result) finally {\n"
-    for (index, item) in finallyBody.enumerated() {
-      result = "\(result)\(item.render(indent: indent + 1))"
-      if index < finallyBody.count - 1 { result = "\(result)\n" }
-    }
-    result = "\(result)\n\(ind)}"
+    out.append(" finally {\n")
+    appendJSStatements(finallyBody, indent: indent + 1, to: &out)
+    out.append("\n")
+    out.append(ind)
+    out.append("}")
   }
-  return result
+  return out.build()
 }
 
 private func isASCIIJSWhitespace(_ b: UInt8) -> Bool {
@@ -294,6 +365,20 @@ private func startsWithKeywordToken(_ bytes: [UInt8], from start: Int, keyword: 
     return false
   }
   return true
+}
+
+private func needsForInitializerExpressionParens(_ rendered: String) -> Bool {
+  let bytes = Array(rendered.utf8)
+  var i = 0
+  while i < bytes.count && isASCIIJSWhitespace(bytes[i]) { i += 1 }
+  guard i < bytes.count else { return false }
+  let letKW: [UInt8] = [0x6C, 0x65, 0x74]  // "let"
+  if startsWithKeywordToken(bytes, from: i, keyword: letKW) {
+    var j = i + letKW.count
+    while j < bytes.count && isASCIIJSWhitespace(bytes[j]) { j += 1 }
+    if j < bytes.count && bytes[j] == 0x5B { return true }  // '['
+  }
+  return false
 }
 
 private func needsExpressionStatementParens(_ rendered: String) -> Bool {
@@ -465,10 +550,7 @@ public func `for`(
   _ initializer: JSStatement, _ condition: JSExpression, _ increment: JSExpression,
   @JSBuilder body: () -> [JSStatement]
 ) -> JSStatement {
-  let trimmedInit = stringTrim(initializer.render(indent: 0))
-  let initString = stringEndsWith(trimmedInit, ";")
-    ? stringRemoveSuffix(trimmedInit, ";")
-    : trimmedInit
+  let initString = initializer.renderForInitializer()
   let incrementString = increment.render(indent: 0)
   return .for(initString, condition, incrementString, body())
 }

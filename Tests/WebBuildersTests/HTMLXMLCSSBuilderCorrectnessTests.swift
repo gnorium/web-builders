@@ -122,8 +122,8 @@ final class HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
 
   // MARK: - xml:space="preserve" and compact SVG/XML text serialization
 
-  func testSVGAndXMLSerializationPreservesWhitespaceSensitiveTextContainers() {
-    let svgWithPreserve = svg {
+  func testSVGAndXMLSerializationPreservesWhitespaceSensitiveTextContainers() throws {
+    let svgWithPreserve = try svg {
       text {
         tspan("1")
         tspan("2")
@@ -136,7 +136,7 @@ final class HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
     )
 
     // Even without xml:space, SVG <text> containing only <tspan> children must stay compact.
-    let svgNestedText = svg {
+    let svgNestedText = try svg {
       g {
         text {
           tspan("1")

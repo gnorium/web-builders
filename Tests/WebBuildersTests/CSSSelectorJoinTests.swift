@@ -50,4 +50,68 @@ final class CSSSelectorJoinTests: XCTestCase {
       ".parent[data-x=\"a&b\"]"
     )
   }
+
+  func testJoinSelectorsWrapsComplexSingleParentsWithIsWhenNestingRequiresGrouping() {
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", "& + &"),
+      ":is(.list .item) + :is(.list .item)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list > .item", "& + &"),
+      ":is(.list > .item) + :is(.list > .item)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", "&&"),
+      ":is(.list .item):is(.list .item)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", ".dark &"),
+      ".dark :is(.list .item)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", ":not(&)"),
+      ":not(:is(.list .item))"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors("col.sel || td", "& + &"),
+      ":is(col.sel || td) + :is(col.sel || td)"
+    )
+
+    // Single leading safe `&` keeps the exact semantically equivalent flat form.
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", "&:hover"),
+      ".list .item:hover"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".list .item", "& + &, &:hover"),
+      ":is(.list .item) + :is(.list .item), .list .item:hover"
+    )
+
+    // Combinator-like characters inside comments, quotes, brackets, escapes, and
+    // functional selectors do not make a compound parent selector complex.
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".a:is(.b .c)", "& + &"),
+      ".a:is(.b .c) + .a:is(.b .c)"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors("[data-x='a > b']", "& + &"),
+      "[data-x='a > b'] + [data-x='a > b']"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".a\\ b", "& + &"),
+      ".a\\ b + .a\\ b"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".a /* x > y */", "& + &"),
+      ".a /* x > y */ + .a /* x > y */"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".\\31 .item", "& + &"),
+      ".\\31 .item + .\\31 .item"
+    )
+    XCTAssertEqual(
+      CSSOM.joinSelectors(".\\31  .item", "& + &"),
+      ":is(.\\31  .item) + :is(.\\31  .item)"
+    )
+  }
 }

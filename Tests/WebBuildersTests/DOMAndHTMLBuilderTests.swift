@@ -370,4 +370,132 @@ final class DOMAndHTMLBuilderTests: XCTestCase {
       XCTAssertEqual(HTMLGlobalStyle.shared.currentStyleSheets().map(\.owner), ["card-view"])
     }
   }
+
+  // MARK: - Hydrated element `.style` preserves live inline styles & class scope
+
+  private final class HydratedHTMLElementStub: DOM.Element, HTMLElementBuildable {
+    var liveAttributes: [String: String]
+
+    init(id: Int32, liveAttributes: [String: String]) {
+      self.liveAttributes = liveAttributes
+      super.init(id: id)
+    }
+
+    override func currentAttributeValue(_ name: String) -> String? {
+      liveAttributes[name.lowercased()]
+    }
+
+    @discardableResult
+    override func addingAttribute(_ key: String, _ value: String) -> Self {
+      liveAttributes[key.lowercased()] = value
+      return self
+    }
+
+    @discardableResult
+    override func removingAttribute(_ key: String) -> Self {
+      liveAttributes.removeValue(forKey: key.lowercased())
+      return self
+    }
+  }
+
+  func testHydratedElementStylePreservesExistingLiveInlineStyleAndClass() {
+    let hydrated = HydratedHTMLElementStub(
+      id: 42,
+      liveAttributes: ["style": "color:red", "class": "card"]
+    )
+    XCTAssertTrue(hydrated.attributes.isEmpty)
+
+    _ = hydrated.style {
+      width(12)
+    }
+    XCTAssertEqual(hydrated.liveAttributes["style"], "color:red; width: 12px;")
+
+    _ = hydrated.style {
+      height(24)
+    }
+    XCTAssertEqual(hydrated.liveAttributes["style"], "color:red; width: 12px; height: 24px;")
+
+    // Reading the live `class` attribute keeps `selector("&")` scoped to `.card`
+    // rather than promoting it into inline style as a classless rule.
+    let sheetCollector = HTMLGlobalStyle.collecting {
+      _ = hydrated.style {
+        selector("&") {
+          opacity(0.8)
+        }
+      }
+    }
+    XCTAssertEqual(hydrated.liveAttributes["style"], "color:red; width: 12px; height: 24px;")
+    let collectedCSS = sheetCollector.currentStyleSheets().map(\.css).joined(separator: "\n")
+    XCTAssertTrue(collectedCSS.contains(".card {\n  opacity: 0.8;\n}"), collectedCSS)
+  }
+
+  // MARK: - Global CSS contribution deduplication preserves cascade order
+
+  func testGlobalStylePreservesInterleavedRepeatedRulesAndDeduplicatesContributions() {
+    let orderedCSS = """
+    .card {
+      color: red;
+    }
+
+    @media print {
+      .card {
+        color: blue;
+      }
+    }
+
+    .card {
+      color: red;
+    }
+    """
+
+    let collector = HTMLGlobalStyle.collecting {
+      // Register the same component contribution twice; the trailing red rule
+      // after @media print must survive, while the duplicate registration collapses.
+      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+    }
+    let sheets = collector.currentStyleSheets()
+    XCTAssertEqual(sheets.count, 1)
+    XCTAssertEqual(sheets[0].owner, "card-view")
+    XCTAssertEqual(sheets[0].css, orderedCSS + "\n")
+
+    // End-to-end through `.style` with interleaved nested @media rule.
+    let builderCollector = HTMLGlobalStyle.collecting {
+      for _ in 0..<3 {
+        _ = div().class("card").style {
+          selector("&") {
+            color(.red)
+            media("print") {
+              color(.blue)
+            }
+            color(.red)
+          }
+        }
+      }
+    }
+    let builderCSS = builderCollector.currentStyleSheets().map(\.css).joined()
+    XCTAssertEqual(builderCSS, orderedCSS + "\n")
+
+    // Adjacent identical blocks collapse, while non-adjacent identical blocks survive merges.
+    let adjacentCollector = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".a { color: red; }\n\n.a { color: red; }\n\n.b { color: blue; }")
+    }
+    XCTAssertEqual(
+      adjacentCollector.getAndReset(),
+      ".a { color: red; }\n\n.b { color: blue; }\n"
+    )
+
+    let left = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+    }
+    let right = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+      HTMLGlobalStyle.shared.append(".badge { color: green; }", styleSheet: "card-view")
+    }
+    left.append(right)
+    XCTAssertEqual(
+      left.getAndResetStyleSheets().first?.css,
+      orderedCSS + "\n\n.badge { color: green; }\n"
+    )
+  }
 }

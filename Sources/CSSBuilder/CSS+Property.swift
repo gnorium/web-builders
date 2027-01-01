@@ -493,10 +493,6 @@ public func backgroundColor(_ value: String) -> CSS.Property {
   CSS.Property("background-color", value)
 }
 
-public func borderRadius(_ value: CSS.Keyword.None) -> CSS.Property {
-  CSS.Property("border-radius", value.rawValue)
-}
-
 public func borderRadius(_ value: Int) -> CSS.Property {
   CSS.Property("border-radius", CSS.Length.dimension(value))
 }
@@ -1498,10 +1494,6 @@ public func minWidth(_ value: CSS.Keyword.Auto) -> CSS.Property {
   CSS.Property("min-width", value.rawValue)
 }
 
-public func minWidth(_ value: CSS.Keyword.None) -> CSS.Property {
-  CSS.Property("min-width", value.rawValue)
-}
-
 public func minHeight(_ value: Int) -> CSS.Property {
   CSS.Property("min-height", CSS.Length.dimension(value))
 }
@@ -1527,10 +1519,6 @@ public func minHeight(_ value: CSS.Keyword.Length) -> CSS.Property {
 }
 
 public func minHeight(_ value: CSS.Keyword.Auto) -> CSS.Property {
-  CSS.Property("min-height", value.rawValue)
-}
-
-public func minHeight(_ value: CSS.Keyword.None) -> CSS.Property {
   CSS.Property("min-height", value.rawValue)
 }
 

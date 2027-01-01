@@ -7,6 +7,7 @@ public enum XMLValidationError: Error, Sendable, Equatable {
   case duplicateAttributeName(String)
   case duplicateExpandedAttributeName(namespaceURI: String, localName: String)
   case invalidRootNode
+  case invalidXHTMLFragment(String)
 
   public static func == (lhs: XMLValidationError, rhs: XMLValidationError) -> Bool {
     switch (lhs, rhs) {
@@ -23,6 +24,8 @@ public enum XMLValidationError: Error, Sendable, Equatable {
       return stringEquals(aURI, bURI) && stringEquals(aLocal, bLocal)
     case (.invalidRootNode, .invalidRootNode):
       return true
+    case (.invalidXHTMLFragment(let a), .invalidXHTMLFragment(let b)):
+      return stringEquals(a, b)
     default:
       return false
     }
@@ -36,10 +39,10 @@ extension XML {
     private static let xmlNamespaceURI = "http://www.w3.org/XML/1998/namespace"
     private static let xmlnsNamespaceURI = "http://www.w3.org/2000/xmlns/"
     private static let svgNamespaceURI = "http://www.w3.org/2000/svg"
-    static let baseNamespaceBindings: [(String, String)] = [("xml", xmlNamespaceURI)]
+    package static let baseNamespaceBindings: [(String, String)] = [("xml", xmlNamespaceURI)]
 
     public let name: String
-    public var attributes: [(String, String)]
+    public private(set) var attributes: [(String, String)]
     public var children: [XML.Element]
     public var text: String?
 
@@ -67,13 +70,28 @@ extension XML {
       attributes: [(String, String)] = [],
       text: String? = nil
     ) throws {
+      try self.init(
+        validatingName: name,
+        attributes: attributes,
+        text: text,
+        inheritedNamespaces: Self.baseNamespaceBindings
+      )
+    }
+
+    package convenience init(
+      validatingName name: String,
+      attributes: [(String, String)] = [],
+      text: String? = nil,
+      inheritedNamespaces: [(String, String)]
+    ) throws {
       guard Self.isValidName(name) else {
         throw XMLValidationError.invalidElementName(name)
       }
-      try Self.validateAttributes(attributes, inheritedNamespaces: Self.baseNamespaceBindings)
+      try Self.validateAttributes(attributes, inheritedNamespaces: inheritedNamespaces)
       self.init(name: name, attributes: attributes, text: text)
     }
 
+    @discardableResult
     public func addingAttribute(_ key: String, _ value: String) -> Self {
       precondition(Self.isValidName(key), "Invalid XML attribute name")
       attributes.append((key, value))
@@ -82,11 +100,27 @@ extension XML {
       return self
     }
 
+    @discardableResult
     public func addingAttribute(validating key: String, _ value: String) throws -> Self {
       guard Self.isValidName(key) else {
         throw XMLValidationError.invalidAttributeName(key)
       }
       return addingAttribute(key, value)
+    }
+
+    /// Replaces all attributes after validating every XML attribute name and
+    /// rejecting raw or expanded-name duplicates.
+    @discardableResult
+    public func settingAttributes(
+      _ newAttributes: [(String, String)],
+      inheritedNamespaces: [(String, String)]? = nil
+    ) throws -> Self {
+      try Self.validateAttributes(
+        newAttributes,
+        inheritedNamespaces: inheritedNamespaces ?? Self.baseNamespaceBindings
+      )
+      attributes = newAttributes
+      return self
     }
 
     public func render(indent: Int = 0) -> String {
@@ -201,7 +235,7 @@ extension XML {
       return ("", name)
     }
 
-    static func extendingNamespaceBindings(
+    package static func extendingNamespaceBindings(
       _ inherited: [(String, String)],
       with attributes: [(String, String)]
     ) -> [(String, String)] {
@@ -232,7 +266,7 @@ extension XML {
       return nil
     }
 
-    static func validateAttributes(
+    package static func validateAttributes(
       _ attributes: [(String, String)],
       inheritedNamespaces: [(String, String)]
     ) throws {
@@ -275,7 +309,7 @@ extension XML {
       }
     }
 
-    static func deduplicatedAttributes(
+    package static func deduplicatedAttributes(
       _ attributes: [(String, String)],
       extraAttributes: [(String, String)],
       inheritedNamespaces: [(String, String)]

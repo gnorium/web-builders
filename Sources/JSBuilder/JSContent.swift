@@ -12,19 +12,27 @@ extension JSContent {
   public func build() -> String { render(indent: 0) }
 }
 
+internal func appendJSStatements(
+  _ statements: [JSStatement],
+  indent: Int,
+  to out: inout StringBuffer
+) {
+  for (index, item) in statements.enumerated() {
+    if index > 0 {
+      out.append("\n")
+    }
+    out.append(item.render(indent: indent))
+  }
+}
+
 extension [JSStatement]: JSContent {
   public func render() -> JSStatement {
     .block(self)
   }
 
   public func render(indent: Int = 0) -> String {
-    var result = ""
-    for (index, item) in self.enumerated() {
-      result = "\(result)\(item.render(indent: indent))"
-      if index < self.count - 1 {
-        result = "\(result)\n"
-      }
-    }
-    return result
+    var out = StringBuffer()
+    appendJSStatements(self, indent: indent, to: &out)
+    return out.build()
   }
 }
