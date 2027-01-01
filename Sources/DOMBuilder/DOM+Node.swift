@@ -124,7 +124,27 @@ extension DOM {
       }
     #endif
 
-    internal final func appendChild<M: LiveDOMMutating>(_ child: Node, using bridge: inout M) {
+    #if !CLIENT
+      internal final func appendChild<M: LiveDOMMutating>(_ child: Node, using bridge: inout M) {
+        withUnsafeMutablePointer(to: &bridge) { ptr in
+          var adapter = ActiveLiveDOMMutator(ptr)
+          appendChild(child, using: &adapter)
+        }
+      }
+
+      internal final func insertBefore<M: LiveDOMMutating>(
+        _ newNode: Node,
+        _ referenceNode: Node?,
+        using bridge: inout M
+      ) {
+        withUnsafeMutablePointer(to: &bridge) { ptr in
+          var adapter = ActiveLiveDOMMutator(ptr)
+          insertBefore(newNode, referenceNode, using: &adapter)
+        }
+      }
+    #endif
+
+    internal final func appendChild(_ child: Node, using bridge: inout ActiveLiveDOMMutator) {
       if id < 0 {
         if let element = self as? Element {
           guard !Element.isHTMLVoidElement(tag: element.tag, ns: element.ns) else { return }
@@ -142,10 +162,10 @@ extension DOM {
       }
     }
 
-    internal final func insertBefore<M: LiveDOMMutating>(
+    internal final func insertBefore(
       _ newNode: Node,
       _ referenceNode: Node?,
-      using bridge: inout M
+      using bridge: inout ActiveLiveDOMMutator
     ) {
       if id < 0 {
         if let element = self as? Element {
@@ -193,9 +213,9 @@ extension DOM {
       }
     }
 
-    private static func createLiveElement<M: LiveDOMMutating>(
+    internal static func createLiveElement(
       _ element: Element,
-      using bridge: inout M
+      using bridge: inout ActiveLiveDOMMutator
     ) -> Int32 {
       guard !stringIsEmpty(element.tag) else { return -1 }
       let elementID: Int32
@@ -215,10 +235,10 @@ extension DOM {
       return elementID
     }
 
-    private static func populateMaterializedChildren<M: LiveDOMMutating>(
+    internal static func populateMaterializedChildren(
       into rootID: Int32,
       children: [Node],
-      using bridge: inout M
+      using bridge: inout ActiveLiveDOMMutator
     ) {
       var stack: [(Int32, Node)] = []
       stack.reserveCapacity(children.count)
@@ -264,9 +284,9 @@ extension DOM {
       }
     }
 
-    private static func materializeNode<M: LiveDOMMutating>(
+    internal static func materializeNode(
       _ node: Node,
-      using bridge: inout M
+      using bridge: inout ActiveLiveDOMMutator
     ) -> (id: Int32, isTemporaryFragment: Bool) {
       if node.id >= 0 {
         return (node.id, false)
@@ -357,8 +377,48 @@ internal protocol LiveDOMMutating {
   mutating func forgetIfDetached(_ nodeID: Int32)
 }
 
+#if !CLIENT
+  internal struct ActiveLiveDOMMutator: LiveDOMMutating {
+    private let createElementFn: (String) -> Int32
+    private let createElementNSFn: (String, String) -> Int32
+    private let createTextNodeFn: (String) -> Int32
+    private let createDocumentFragmentFn: () -> Int32
+    private let setAttributeFn: (Int32, String, String) -> Void
+    private let appendChildFn: (Int32, Int32) -> Void
+    private let insertBeforeFn: (Int32, Int32, Int32) -> Void
+    private let forgetIfDetachedFn: (Int32) -> Void
+
+    init<M: LiveDOMMutating>(_ ptr: UnsafeMutablePointer<M>) {
+      self.createElementFn = { ptr.pointee.createElement($0) }
+      self.createElementNSFn = { ptr.pointee.createElementNS($0, $1) }
+      self.createTextNodeFn = { ptr.pointee.createTextNode($0) }
+      self.createDocumentFragmentFn = { ptr.pointee.createDocumentFragment() }
+      self.setAttributeFn = { ptr.pointee.setAttribute($0, $1, $2) }
+      self.appendChildFn = { ptr.pointee.appendChild($0, $1) }
+      self.insertBeforeFn = { ptr.pointee.insertBefore($0, $1, $2) }
+      self.forgetIfDetachedFn = { ptr.pointee.forgetIfDetached($0) }
+    }
+
+    mutating func createElement(_ tag: String) -> Int32 { createElementFn(tag) }
+    mutating func createElementNS(_ namespaceURI: String, _ tag: String) -> Int32 {
+      createElementNSFn(namespaceURI, tag)
+    }
+    mutating func createTextNode(_ content: String) -> Int32 { createTextNodeFn(content) }
+    mutating func createDocumentFragment() -> Int32 { createDocumentFragmentFn() }
+    mutating func setAttribute(_ elementID: Int32, _ name: String, _ value: String) {
+      setAttributeFn(elementID, name, value)
+    }
+    mutating func appendChild(_ parentID: Int32, _ childID: Int32) { appendChildFn(parentID, childID) }
+    mutating func insertBefore(_ parentID: Int32, _ newChildID: Int32, _ referenceID: Int32) {
+      insertBeforeFn(parentID, newChildID, referenceID)
+    }
+    mutating func forgetIfDetached(_ nodeID: Int32) { forgetIfDetachedFn(nodeID) }
+  }
+#endif
+
 #if CLIENT
-  private struct BridgeLiveDOMMutator: LiveDOMMutating {
+  internal typealias ActiveLiveDOMMutator = BridgeLiveDOMMutator
+  internal struct BridgeLiveDOMMutator: LiveDOMMutating {
     mutating func createElement(_ tag: String) -> Int32 {
       var buffer = Array(tag.utf8)
       buffer.append(0)

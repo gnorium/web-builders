@@ -41,11 +41,11 @@ extension DOM.Element {
     return scriptSafeRawJS(body)
   }
 
-  private static func asciiLower(_ byte: UInt8) -> UInt8 {
+  internal static func asciiLower(_ byte: UInt8) -> UInt8 {
     (byte >= 0x41 && byte <= 0x5A) ? (byte + 32) : byte
   }
 
-  private static func isASCIIWhitespace(_ byte: UInt8) -> Bool {
+  internal static func isASCIIWhitespace(_ byte: UInt8) -> Bool {
     byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D || byte == 0x0C
   }
 

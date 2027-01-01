@@ -207,7 +207,7 @@ extension CSSOM {
       throw CSSOMIndexError.indexOutOfBounds(index: index, count: nestedCount)
     }
 
-    internal func renumberOrderIDs() {
+    internal final func renumberOrderIDs() {
       var updated: [OrderedDeclaration] = []
       updated.reserveCapacity(entries.count)
       for i in 0..<entries.count {

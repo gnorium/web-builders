@@ -20,7 +20,7 @@ extension DOM {
 
     /// Effective text value serialized for this node: reads live browser text
     /// for hydrated client nodes (`id >= 0`), or stored `content` otherwise.
-    internal var effectiveText: String {
+    internal final var effectiveText: String {
       #if CLIENT
         if id >= 0 {
           return DOM.Element.readNodeTextContent(id: id)

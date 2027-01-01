@@ -259,7 +259,7 @@ extension DOM {
 
     /// The tags that flow inline by default (HTML's phrasing content), matching
     /// `#if SERVER`'s `phrasing` set without `Set<String>` / `String.==`.
-    private static func isPhrasingTag(_ tag: String) -> Bool {
+    internal static func isPhrasingTag(_ tag: String) -> Bool {
       guard let first = tag.utf8.first else { return false }
       switch first {
       case 97:  // 'a'
@@ -385,7 +385,7 @@ extension DOM {
     /// HTML elements derive void status solely from their ASCII-lowercased tag name
     /// (non-void HTML elements always emit closing tags); foreign SVG/MathML elements
     /// use self-closing syntax only when requested and empty.
-    internal func shouldRenderSelfClosing(flatChildren: [Node]) -> Bool {
+    internal final func shouldRenderSelfClosing(flatChildren: [Node]) -> Bool {
       if case .html = ns {
         return Self.isHTMLVoidTag(tag)
       }
@@ -407,7 +407,7 @@ extension DOM {
 
     /// HTML syntax delimiters, controls and Unicode noncharacters are forbidden.
     /// Colons are valid in qualified names such as xlink:href.
-    private static func isValidMarkupName(_ name: String) -> Bool {
+    internal static func isValidMarkupName(_ name: String) -> Bool {
       guard !stringIsEmpty(name) else { return false }
       var bytes = name.utf8.makeIterator()
       while let byte = bytes.next() {
@@ -452,7 +452,7 @@ extension DOM {
     /// Normalizes HTML attribute names to ASCII lowercase while preserving
     /// case-sensitive foreign-element (SVG/MathML) attribute names.
     @usableFromInline
-    internal func normalizedAttributeName(_ key: String) -> String {
+    internal final func normalizedAttributeName(_ key: String) -> String {
       if case .html = ns {
         return Self.asciiLowercased(key)
       }
@@ -539,7 +539,7 @@ extension DOM {
       return out
     }
 
-    private static func firstEffectiveNode(_ node: Node) -> Node? {
+    internal static func firstEffectiveNode(_ node: Node) -> Node? {
       guard let fragment = node as? DocumentFragment else { return node }
       #if CLIENT
         if fragment.id >= 0 { return fragment }
@@ -567,7 +567,7 @@ extension DOM {
       return nil
     }
 
-    private static func lastEffectiveNode(_ node: Node) -> Node? {
+    internal static func lastEffectiveNode(_ node: Node) -> Node? {
       guard let fragment = node as? DocumentFragment else { return node }
       #if CLIENT
         if fragment.id >= 0 { return fragment }
@@ -601,11 +601,7 @@ extension DOM {
     /// Used to preserve a leading newline in `<pre>`, `<textarea>`, and `<listing>`
     /// across HTML5 parsing, inspecting the same effective text and fragment children
     /// used during serialization.
-    internal static func startsWithNewline(
-      _ nodes: [Node],
-      textContent: (Text) -> String = { $0.effectiveText },
-      fragmentChildren: (DocumentFragment) -> [Node] = { Element.effectiveFragmentChildren($0) }
-    ) -> Bool {
+    internal static func startsWithNewline(_ nodes: [Node]) -> Bool {
       var stack: [Node] = []
       var i = nodes.count - 1
       while i >= 0 {
@@ -614,11 +610,11 @@ extension DOM {
       }
       while let node = stack.popLast() {
         if let text = node as? Text {
-          if let first = textContent(text).utf8.first {
+          if let first = text.effectiveText.utf8.first {
             return first == 0x0A || first == 0x0D
           }
         } else if let fragment = node as? DocumentFragment {
-          let resolved = fragmentChildren(fragment)
+          let resolved = Element.effectiveFragmentChildren(fragment)
           var j = resolved.count - 1
           while j >= 0 {
             stack.append(resolved[j])
@@ -630,6 +626,38 @@ extension DOM {
       }
       return false
     }
+
+    #if !CLIENT
+      internal static func startsWithNewline(
+        _ nodes: [Node],
+        textContent: (Text) -> String = { $0.effectiveText },
+        fragmentChildren: (DocumentFragment) -> [Node] = { Element.effectiveFragmentChildren($0) }
+      ) -> Bool {
+        var stack: [Node] = []
+        var i = nodes.count - 1
+        while i >= 0 {
+          stack.append(nodes[i])
+          i -= 1
+        }
+        while let node = stack.popLast() {
+          if let text = node as? Text {
+            if let first = textContent(text).utf8.first {
+              return first == 0x0A || first == 0x0D
+            }
+          } else if let fragment = node as? DocumentFragment {
+            let resolved = fragmentChildren(fragment)
+            var j = resolved.count - 1
+            while j >= 0 {
+              stack.append(resolved[j])
+              j -= 1
+            }
+          } else {
+            return false
+          }
+        }
+        return false
+      }
+    #endif
 
     internal static func effectiveFragmentChildren(_ fragment: DocumentFragment) -> [Node] {
       #if CLIENT
@@ -1198,14 +1226,14 @@ public func escapeHTMLTextContent(_ value: String) -> String {
   #endif
 }
 
-private func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
+internal func hasHTMLSpecialByte(_ value: String, quotes: Bool) -> Bool {
   for byte in value.utf8 where byte == 38 || byte == 60 || byte == 62 || (quotes && (byte == 34 || byte == 13)) {
     return true
   }
   return false
 }
 
-private func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to out: inout [UInt8]) {
+internal func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to out: inout [UInt8]) {
   out.reserveCapacity(out.count + value.utf8.count + (value.utf8.count >> 3) + 16)
   for byte in value.utf8 {
     if byte == 38 {
@@ -1225,7 +1253,7 @@ private func appendEscapedHTMLBytesUnchecked(_ value: String, quotes: Bool, to o
 }
 
 #if !SERVER
-  private func escapeHTMLBytes(_ value: String, quotes: Bool) -> String {
+  internal func escapeHTMLBytes(_ value: String, quotes: Bool) -> String {
     guard hasHTMLSpecialByte(value, quotes: quotes) else { return value }
     var bytes: [UInt8] = []
     appendEscapedHTMLBytesUnchecked(value, quotes: quotes, to: &bytes)
@@ -1253,12 +1281,36 @@ internal protocol LiveDOMReading {
   func childIDs(of id: Int32) -> [Int32]
 }
 
-private enum LiveRenderFrame {
+#if CLIENT
+internal typealias ActiveLiveDOMReader = BridgeLiveDOMReader
+#else
+internal struct ActiveLiveDOMReader: LiveDOMReading {
+  private let base: any LiveDOMReading
+  init(_ base: any LiveDOMReading) { self.base = base }
+  func nodeType(of id: Int32) -> Int32 { base.nodeType(of: id) }
+  func tagName(of id: Int32) -> String { base.tagName(of: id) }
+  func attributeNames(of id: Int32) -> String? { base.attributeNames(of: id) }
+  func attributeValue(of id: Int32, name: String) -> String? { base.attributeValue(of: id, name: name) }
+  func textContent(of id: Int32) -> String { base.textContent(of: id) }
+  func innerHTML(of id: Int32) -> String { base.innerHTML(of: id) }
+  func childIDs(of id: Int32) -> [Int32] { base.childIDs(of: id) }
+}
+
+internal func appendRenderedLiveNode<R: LiveDOMReading>(
+  id rootID: Int32,
+  reader: R,
+  to out: inout [UInt8]
+) {
+  appendRenderedLiveNode(id: rootID, reader: ActiveLiveDOMReader(reader), to: &out)
+}
+#endif
+
+internal enum LiveRenderFrame {
   case node(Int32)
   case closeTag(String)
 }
 
-private func liveChildrenStartWithNewline<R: LiveDOMReading>(_ childIDs: [Int32], reader: R) -> Bool {
+internal func liveChildrenStartWithNewline(_ childIDs: [Int32], reader: ActiveLiveDOMReader) -> Bool {
   var stack: [Int32] = []
   var i = childIDs.count - 1
   while i >= 0 {
@@ -1289,9 +1341,9 @@ private func liveChildrenStartWithNewline<R: LiveDOMReading>(_ childIDs: [Int32]
 /// Serializes a live browser-backed DOM subtree iteratively without mutating
 /// the live document, routing every descendant `<script>` and `<style>` (as
 /// well as `<template>` contents) through `DOM.Element.sanitizedRawText`.
-internal func appendRenderedLiveNode<R: LiveDOMReading>(
+internal func appendRenderedLiveNode(
   id rootID: Int32,
-  reader: R,
+  reader: ActiveLiveDOMReader,
   to out: inout [UInt8]
 ) {
   guard rootID >= 0 else { return }
@@ -1421,18 +1473,18 @@ internal func appendRenderedLiveNode<R: LiveDOMReading>(
 }
 
 extension DOM.Element {
-  private static func isHTMLMarkupSpace(_ b: UInt8) -> Bool {
+  internal static func isHTMLMarkupSpace(_ b: UInt8) -> Bool {
     b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C
   }
 
-  private static func isHTMLTagNameByte(_ b: UInt8) -> Bool {
+  internal static func isHTMLTagNameByte(_ b: UInt8) -> Bool {
     (b >= 0x41 && b <= 0x5A)
       || (b >= 0x61 && b <= 0x7A)
       || (b >= 0x30 && b <= 0x39)
       || b == 0x2D || b == 0x3A || b == 0x5F
   }
 
-  private static func matchesASCIIPrefixCaseInsensitive(
+  internal static func matchesASCIIPrefixCaseInsensitive(
     _ bytes: [UInt8], at index: Int, literal: [UInt8]
   ) -> Bool {
     guard index + literal.count <= bytes.count else { return false }
@@ -1446,7 +1498,7 @@ extension DOM.Element {
     return true
   }
 
-  private static func decodeBasicHTMLEntities(_ text: String) -> String {
+  internal static func decodeBasicHTMLEntities(_ text: String) -> String {
     guard stringContains(text, "&") else { return text }
     var out = stringReplace(text, "&quot;", "\"")
     out = stringReplace(out, "&apos;", "'")
@@ -1458,7 +1510,7 @@ extension DOM.Element {
     return out
   }
 
-  private static func parseStartTagAttributes(_ bytes: [UInt8], from start: Int, to end: Int) -> [(String, String)] {
+  internal static func parseStartTagAttributes(_ bytes: [UInt8], from start: Int, to end: Int) -> [(String, String)] {
     var attrs: [(String, String)] = []
     var i = start
     while i < end {
@@ -1495,7 +1547,7 @@ extension DOM.Element {
     return normalizedAttributes(attrs, ns: .html)
   }
 
-  private static func isOpaqueVerbatimTag(_ lowerTag: String) -> Bool {
+  internal static func isOpaqueVerbatimTag(_ lowerTag: String) -> Bool {
     stringEquals(lowerTag, "textarea")
       || stringEquals(lowerTag, "title")
       || stringEquals(lowerTag, "xmp")
@@ -1718,7 +1770,7 @@ extension DOM.Element {
 }
 
 #if CLIENT
-  private struct BridgeLiveDOMReader: LiveDOMReading {
+  internal struct BridgeLiveDOMReader: LiveDOMReading {
     func nodeType(of id: Int32) -> Int32 {
       dom_nodeType(id)
     }
@@ -1770,7 +1822,7 @@ extension DOM.Element {
 #endif
 
 #if CLIENT
-  private enum RenderFrame {
+  internal enum RenderFrame {
     case node(DOM.Node, packed: Bool, preserveWhitespace: Bool)
     case space
     case closeTag(String)
