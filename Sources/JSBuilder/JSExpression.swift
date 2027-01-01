@@ -59,8 +59,8 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .string(let s):
       return "\"\(scriptSafeJSON(jsonEscapeString(s)))\""
     case .templateLiteral(let template, let interpolations):
-      // Single-pass placeholder substitution so interpolated JS is never re-scanned
-      // and static segments escape backticks, backslashes, `${`, `<`, `>`, and LS/PS.
+      // First resolve placeholder boundaries against the raw template bytes so
+      // static escaping (e.g. `${`) never consumes the prefix of an adjacent placeholder.
       var replacements: [([UInt8], String)] = []
       for (placeholder, expr) in interpolations {
         let pBytes = Array(placeholder.utf8)
@@ -68,69 +68,94 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
         replacements.append((pBytes, "${\(expr.render(indent: clampedIndent))}"))
       }
       let bytes = Array(template.utf8)
-      var out: [UInt8] = [0x60]  // '`'
-      out.reserveCapacity(bytes.count + 16)
-      var i = 0
-      while i < bytes.count {
-        var matchedIndex = -1
-        var matchedLen = 0
-        for (idx, item) in replacements.enumerated() {
-          let pBytes = item.0
-          if pBytes.count > matchedLen && i + pBytes.count <= bytes.count {
-            var eq = true
-            for k in 0..<pBytes.count {
-              if bytes[i + k] != pBytes[k] {
-                eq = false
-                break
+      var matches: [(start: Int, end: Int, replacementIndex: Int)] = []
+      if !replacements.isEmpty {
+        var scan = 0
+        while scan < bytes.count {
+          var matchedIndex = -1
+          var matchedLen = 0
+          for (idx, item) in replacements.enumerated() {
+            let pBytes = item.0
+            if pBytes.count > matchedLen && scan + pBytes.count <= bytes.count {
+              var eq = true
+              var k = 0
+              while k < pBytes.count {
+                if bytes[scan + k] != pBytes[k] {
+                  eq = false
+                  break
+                }
+                k += 1
+              }
+              if eq {
+                matchedIndex = idx
+                matchedLen = pBytes.count
               }
             }
-            if eq {
-              matchedIndex = idx
-              matchedLen = pBytes.count
-            }
+          }
+          if matchedIndex >= 0 {
+            matches.append((scan, scan + matchedLen, matchedIndex))
+            scan += matchedLen
+          } else {
+            scan += 1
           }
         }
-        if matchedIndex >= 0 {
-          out.append(contentsOf: replacements[matchedIndex].1.utf8)
-          i += matchedLen
-          continue
+      }
+
+      var out: [UInt8] = [0x60]  // '`'
+      out.reserveCapacity(bytes.count + 16)
+
+      func appendEscapedStaticRange(_ start: Int, _ end: Int) {
+        var i = start
+        while i < end {
+          let b = bytes[i]
+          switch b {
+          case 0x0D:  // '\r' -> '\\r' (prevent HTML/JS EOL normalization to LF)
+            out.append(0x5C)
+            out.append(0x72)
+            i += 1
+          case 0x00:  // '\0' -> '\\u0000' (prevent HTML parser replacement with U+FFFD)
+            out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x30, 0x30])
+            i += 1
+          case 0x60:  // '`' -> '\`'
+            out.append(0x5C)
+            out.append(0x60)
+            i += 1
+          case 0x5C:  // '\' -> '\\'
+            out.append(0x5C)
+            out.append(0x5C)
+            i += 1
+          case 0x24 where i + 1 < end && bytes[i + 1] == 0x7B:  // '${' -> '\${'
+            out.append(0x5C)
+            out.append(0x24)
+            out.append(0x7B)
+            i += 2
+          case 0x3C:  // '<' -> '\u003c'
+            out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x63])
+            i += 1
+          case 0x3E:  // '>' -> '\u003e'
+            out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x65])
+            i += 1
+          case 0xE2 where i + 2 < end && bytes[i + 1] == 0x80
+            && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9):
+            out.append(contentsOf: [0x5C, 0x75, 0x32, 0x30, 0x32, bytes[i + 2] == 0xA8 ? 0x38 : 0x39])
+            i += 3
+          default:
+            out.append(b)
+            i += 1
+          }
         }
-        let b = bytes[i]
-        switch b {
-        case 0x0D:  // '\r' -> '\\r' (prevent HTML/JS EOL normalization to LF)
-          out.append(0x5C)
-          out.append(0x72)
-          i += 1
-        case 0x00:  // '\0' -> '\\u0000' (prevent HTML parser replacement with U+FFFD)
-          out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x30, 0x30])
-          i += 1
-        case 0x60:  // '`' -> '\`'
-          out.append(0x5C)
-          out.append(0x60)
-          i += 1
-        case 0x5C:  // '\' -> '\\'
-          out.append(0x5C)
-          out.append(0x5C)
-          i += 1
-        case 0x24 where i + 1 < bytes.count && bytes[i + 1] == 0x7B:  // '${' -> '\${'
-          out.append(0x5C)
-          out.append(0x24)
-          out.append(0x7B)
-          i += 2
-        case 0x3C:  // '<' -> '\u003c'
-          out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x63])
-          i += 1
-        case 0x3E:  // '>' -> '\u003e'
-          out.append(contentsOf: [0x5C, 0x75, 0x30, 0x30, 0x33, 0x65])
-          i += 1
-        case 0xE2 where i + 2 < bytes.count && bytes[i + 1] == 0x80
-          && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9):
-          out.append(contentsOf: [0x5C, 0x75, 0x32, 0x30, 0x32, bytes[i + 2] == 0xA8 ? 0x38 : 0x39])
-          i += 3
-        default:
-          out.append(b)
-          i += 1
+      }
+
+      var cursor = 0
+      for match in matches {
+        if cursor < match.start {
+          appendEscapedStaticRange(cursor, match.start)
         }
+        out.append(contentsOf: replacements[match.replacementIndex].1.utf8)
+        cursor = match.end
+      }
+      if cursor < bytes.count {
+        appendEscapedStaticRange(cursor, bytes.count)
       }
       out.append(0x60)  // '`'
       return String(decoding: out, as: UTF8.self)

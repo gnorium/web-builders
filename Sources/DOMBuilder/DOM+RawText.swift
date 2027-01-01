@@ -13,13 +13,7 @@ extension DOM.Element {
     var pending = StringBuffer()
     for node in Self.flattenFragments(children) {
       if let text = node as? DOM.Text {
-        #if CLIENT
-          if text.id >= 0 {
-            pending.append(Self.readNodeTextContent(id: text.id))
-            continue
-          }
-        #endif
-        pending.append(text.content)
+        pending.append(text.effectiveText)
       } else {
         pending.append(node.render())
       }

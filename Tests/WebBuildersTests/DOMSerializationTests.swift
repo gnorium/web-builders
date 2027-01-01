@@ -24,7 +24,7 @@ final class DOMSerializationTests: XCTestCase {
       MarkupNode("<!--")
       DOM.Element(ns: .html, tag: "script")
     }
-    XCTAssertEqual(js.render(), #"<script><\/scRiPt><\!--<script><\/script></script>"#)
+    XCTAssertEqual(js.render(), #"<script>< /scRiPt>\x3c!--<script>\x3c/script></script>"#)
 
     let css = style() {
       DOM.DocumentFragment([DOM.Text("</St"), DOM.Node()])
@@ -52,7 +52,7 @@ final class DOMSerializationTests: XCTestCase {
     XCTAssertEqual(css.render(), #"<STYLE>a > b<\2f STYLE></STYLE>"#)
     let typed = script("old")
     typed.children = [DOM.Text("</scr"), DOM.Node(), DOM.Text("ipt>")]
-    XCTAssertEqual(typed.type("module").render(), #"<script type="module"><\/script></script>"#)
+    XCTAssertEqual(typed.type("module").render(), #"<script type="module">< /script></script>"#)
   }
 
   func testRawTextInterpolationAndOrdinaryHTMLUseDifferentEscaping() {

@@ -110,7 +110,8 @@ extension DOM {
       // blocks, and in an SVG, whitespace draws nothing and is dropped.
       // An inline element, or one holding text, ran its children together
       // as written, and still does.
-      let preserves = preserveWhitespace || tag == "textarea" || tag == "pre"
+      let preservesLeadingNewline = Self.isWhitespacePreservingHTMLTag(tag, ns: ns)
+      let preserves = preserveWhitespace || preservesLeadingNewline
       let flatChildren = Self.flattenFragments(children)
       let isPacked = packed || preserves || inline || Self.containsDirectText(flatChildren)
       // A static icon: its shapes once, as the page's symbol (`IconSprite`).
@@ -140,9 +141,9 @@ extension DOM {
         return
       }
       out.append("<"); out.append(tag); writeAttributes(to: &out); out.append(">")
-      // HTML5 strips a single leading newline immediately after `<textarea>` or `<pre>`
-      // during parsing; emit an extra LF when the content begins with LF or CR.
-      if (tag == "textarea" || tag == "pre"), Self.startsWithNewline(flatChildren) {
+      // HTML5 strips a single leading newline immediately after `<pre>`, `<textarea>`,
+      // or `<listing>` during parsing; emit an extra LF when the content begins with LF or CR.
+      if preservesLeadingNewline, Self.startsWithNewline(flatChildren) {
         out.append("\n")
       }
       if tag == "svg", flatChildren.isEmpty, let sym = staticSpriteSymbol {
@@ -503,9 +504,26 @@ extension DOM {
       return nil
     }
 
+    /// Whether an HTML element preserves internal whitespace and has HTML5
+    /// strip a single leading newline during parsing (`pre`, `textarea`, `listing`).
+    /// Uses ASCII case-folding so mixed-case tag names match HTML5 rules (WASM-safe).
+    internal static func isWhitespacePreservingHTMLTag(_ tag: String, ns: DOM.Namespace) -> Bool {
+      guard case .html = ns else { return false }
+      let lower = asciiLowercased(tag)
+      return stringEquals(lower, "pre")
+        || stringEquals(lower, "textarea")
+        || stringEquals(lower, "listing")
+    }
+
     /// Whether the first emitted byte of `nodes` is LF (`\n`) or CR (`\r`).
-    /// Used to preserve a leading newline in `<textarea>` and `<pre>` across HTML5 parsing.
-    internal static func startsWithNewline(_ nodes: [Node]) -> Bool {
+    /// Used to preserve a leading newline in `<pre>`, `<textarea>`, and `<listing>`
+    /// across HTML5 parsing, inspecting the same effective text and fragment children
+    /// used during serialization.
+    internal static func startsWithNewline(
+      _ nodes: [Node],
+      textContent: (Text) -> String = { $0.effectiveText },
+      fragmentChildren: (DocumentFragment) -> [Node] = { Element.effectiveFragmentChildren($0) }
+    ) -> Bool {
       var stack: [Node] = []
       var i = nodes.count - 1
       while i >= 0 {
@@ -514,13 +532,14 @@ extension DOM {
       }
       while let node = stack.popLast() {
         if let text = node as? Text {
-          if let first = text.content.utf8.first {
+          if let first = textContent(text).utf8.first {
             return first == 0x0A || first == 0x0D
           }
         } else if let fragment = node as? DocumentFragment {
-          var j = fragment.children.count - 1
+          let resolved = fragmentChildren(fragment)
+          var j = resolved.count - 1
           while j >= 0 {
-            stack.append(fragment.children[j])
+            stack.append(resolved[j])
             j -= 1
           }
         } else {
@@ -530,6 +549,15 @@ extension DOM {
       return false
     }
 
+    internal static func effectiveFragmentChildren(_ fragment: DocumentFragment) -> [Node] {
+      #if CLIENT
+        if fragment.id >= 0 {
+          return readLiveFragmentChildren(id: fragment.id)
+        }
+      #endif
+      return fragment.children
+    }
+
     /// Whether `nodes` contains a direct `DOM.Text` node, peering transparently
     /// through nested `DOM.DocumentFragment` composition boundaries.
     internal static func containsDirectText(_ nodes: [Node]) -> Bool {
@@ -537,7 +565,7 @@ extension DOM {
       while let node = stack.popLast() {
         if node is Text { return true }
         if let fragment = node as? DocumentFragment {
-          stack.append(contentsOf: fragment.children)
+          stack.append(contentsOf: effectiveFragmentChildren(fragment))
         }
       }
       return false
@@ -630,17 +658,25 @@ extension DOM {
         return readBridgeString(initialCapacity: 1024) { dom_getTextContent(id, $0, $1) } ?? ""
       }
 
-      internal static func appendLiveFragmentHTML(id: Int32, to out: inout [UInt8]) {
-        guard id >= 0 else { return }
+      internal static func readLiveFragmentChildren(id: Int32) -> [Node] {
+        guard id >= 0 else { return [] }
         let walker = dom_createTreeWalker(id, -1)
-        guard walker >= 0 else { return }
+        guard walker >= 0 else { return [] }
         defer { dom_objectRelease(walker) }
+        var children: [Node] = []
         var childID = dom_treeWalkerFirstChild(walker)
         while childID >= 0 {
           if let child = DOM.Node.bridged(id: childID) {
-            appendRenderedHTML(child, to: &out)
+            children.append(child)
           }
           childID = dom_treeWalkerNextSibling(walker)
+        }
+        return children
+      }
+
+      internal static func appendLiveFragmentHTML(id: Int32, to out: inout [UInt8]) {
+        for child in readLiveFragmentChildren(id: id) {
+          appendRenderedHTML(child, to: &out)
         }
       }
 
@@ -1184,7 +1220,7 @@ public func escapeHTMLTextContent(_ value: String) -> String {
             out.append(62)  // '>'
             let children = DOM.Element.flattenFragments(element.children)
             let preservesLeadingNewline =
-              stringEquals(effectiveTag, "textarea") || stringEquals(effectiveTag, "pre")
+              DOM.Element.isWhitespacePreservingHTMLTag(effectiveTag, ns: element.ns)
             if preservesLeadingNewline && DOM.Element.startsWithNewline(children) {
               out.append(10)  // '\n'
             }
