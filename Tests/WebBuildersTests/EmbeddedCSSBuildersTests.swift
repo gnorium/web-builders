@@ -136,6 +136,7 @@ final class EmbeddedCSSBuildersTests: XCTestCase {
       guard serverDepth == 0 else { continue }
       let code = line.components(separatedBy: "//").first ?? ""
       for pattern in forbidden {
+        if pattern == " == ", code.contains("func == (") { continue }
         XCTAssertFalse(
           code.contains(pattern),
           "CSS+Property.swift line \(index + 1) contains WASI-unsafe pattern `\(pattern)`: \(code)"

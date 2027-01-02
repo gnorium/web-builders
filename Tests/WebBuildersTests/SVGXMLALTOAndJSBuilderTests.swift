@@ -4,6 +4,7 @@ import HTMLBuilder
 import JSBuilder
 import MathMLBuilder
 import SVGBuilder
+import WebTypes
 import XMLBuilder
 import XCTest
 
@@ -463,7 +464,7 @@ final class SVGXMLALTOAndJSBuilderTests: XCTestCase {
       JSStatement.expression(.callExpression(.anonymousFunction([], []), []))
       JSStatement.await(.call("g", []))
       JSStatement.expression(.methodCall(.array([.number(0)]), "forEach", [.identifier("use")]))
-    }
+    }.render(indent: 0)
     XCTAssertTrue(code.contains("await f();\n(function()"), code)
     XCTAssertTrue(code.contains("await g();\n[0].forEach(use);"), code)
   }

@@ -118,7 +118,6 @@ final class CSSAndCSSOMBuilderTests: XCTestCase {
         .box {
           color: red;
         }
-
         .box {
           color: blue;
         }

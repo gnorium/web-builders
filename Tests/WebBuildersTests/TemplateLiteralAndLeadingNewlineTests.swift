@@ -23,36 +23,36 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
   // MARK: - JSExpression.templateLiteral placeholder resolution across `$`
 
   func testTemplateLiteralSubstitutesPlaceholderImmediatelyFollowingDollarSign() {
-    let cost = JSExpression.templateLiteral("Cost: ${price}", [("{price}", .number(12))]).render()
+    let cost = JSExpression.templateLiteral("Cost: ${price}", [("{price}", .number(12))]).render(indent: 0)
     XCTAssertEqual(cost, "`Cost: $${12}`")
 
-    let doubleDollar = JSExpression.templateLiteral("USD $${amount}", [("{amount}", .identifier("n"))]).render()
+    let doubleDollar = JSExpression.templateLiteral("USD $${amount}", [("{amount}", .identifier("n"))]).render(indent: 0)
     XCTAssertEqual(doubleDollar, "`USD $$${n}`")
 
     // Placeholder nested inside literal `${...}` still escapes the unmatched `${` prefix.
-    let insideLiteralInterp = JSExpression.templateLiteral("a${b}", [("b", .number(1))]).render()
+    let insideLiteralInterp = JSExpression.templateLiteral("a${b}", [("b", .number(1))]).render(indent: 0)
     XCTAssertEqual(insideLiteralInterp, #"`a\${${1}}`"#)
 
     // Backslash before placeholder escapes only the static backslash.
-    let afterBackslash = JSExpression.templateLiteral(#"a\{x}"#, [("{x}", .number(7))]).render()
+    let afterBackslash = JSExpression.templateLiteral(#"a\{x}"#, [("{x}", .number(7))]).render(indent: 0)
     XCTAssertEqual(afterBackslash, #"`a\\${7}`"#)
 
     // Static `${literal}` with no matching placeholder remains escaped.
-    let staticOnly = JSExpression.templateLiteral("Cost: ${literal}", [("{other}", .number(1))]).render()
+    let staticOnly = JSExpression.templateLiteral("Cost: ${literal}", [("{other}", .number(1))]).render(indent: 0)
     XCTAssertEqual(staticOnly, #"`Cost: \${literal}`"#)
 
     // Longest-match placeholder wins when one placeholder prefixes another.
     let longestMatch = JSExpression.templateLiteral(
       "${price} / ${price_tax}",
       [("{price}", .number(10)), ("{price_tax}", .number(12))]
-    ).render()
+    ).render(indent: 0)
     XCTAssertEqual(longestMatch, "`$${10} / $${12}`")
 
     // Standard `${name}` placeholder and static escaping of backticks, angle brackets, CR, NUL.
     let standard = JSExpression.templateLiteral(
       "`<tag>` ${v}\r\u{00}",
       [("${v}", .string("ok"))]
-    ).render()
+    ).render(indent: 0)
     XCTAssertEqual(standard, #"`\`\u003ctag\u003e\` ${"ok"}\r\u0000`"#)
   }
 

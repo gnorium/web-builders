@@ -239,6 +239,58 @@ final class DOMSerializationTests: XCTestCase {
     )
   }
 
+  func testLiveTemplateSerializationHandlesRegexQuotesTemplatesCRLFAndUnclosedStrings() {
+    let cases: [(label: String, innerHTML: String, expected: String)] = [
+      (
+        "regex containing single quote before sibling script",
+        #"<script>const r = /'/;</script><script>const s = "</script>";</script>"#,
+        #"<template><script>const r = /'/;</script><script>const s = "<\/script>";</script></template>"#
+      ),
+      (
+        "regex after if-condition containing quote and closing script in string",
+        #"<script>if (ok) /'/.test("</script>");</script><script>const x = 1;</script>"#,
+        #"<template><script>if (ok) /'/.test("<\/script>");</script><script>const x = 1;</script></template>"#
+      ),
+      (
+        "object literal division before string with closing script",
+        #"<script>const q = { a: 1 } / 2; const s = "</script>";</script>"#,
+        #"<template><script>const q = { a: 1 } / 2; const s = "<\/script>";</script></template>"#
+      ),
+      (
+        "template interpolation containing backtick inside quoted string",
+        #"<script>const t = `${"`"} </script>`;</script><script>const x = 1;</script>"#,
+        #"<template><script>const t = `${"`"} <\/script>`;</script><script>const x = 1;</script></template>"#
+      ),
+      (
+        "CRLF line continuation inside JS string before closing script",
+        "<script>const s = \"a\\\r\n</script>\";</script>",
+        "<template><script>const s = \"a\\\r\n<\\/script>\";</script></template>"
+      ),
+      (
+        "unclosed JS string terminated by newline before closing script",
+        "<script>const s = \"unclosed\n</script><script>const s2 = \"</script>\";</script>",
+        "<template><script>const s = \"unclosed\n</script><script>const s2 = \"<\\/script>\";</script></template>"
+      ),
+      (
+        "unclosed JS string on same line falls back to first closing script",
+        #"<script>const s = "unclosed</script><script>const s2 = '</script>';</script>"#,
+        #"<template><script>const s = "unclosed</script><script>const s2 = '<\/script>';</script></template>"#
+      ),
+      (
+        "code-position comparison before regex literal is not split as closing tag",
+        #"<script>console.log(0</script/.test("script"))</script>"#,
+        #"<template><script>console.log(0< /script/.test("script"))</script></template>"#
+      ),
+    ]
+
+    for item in cases {
+      let tree: [Int32: MockLiveNode] = [
+        1: MockLiveNode(nodeType: 1, tagName: "TEMPLATE", innerHTML: item.innerHTML),
+      ]
+      XCTAssertEqual(renderLiveNode(1, in: tree), item.expected, item.label)
+    }
+  }
+
   func testLiveSubtreeSerializationPreservesForeignSVGCaseAndPreLeadingNewline() {
     let tree: [Int32: MockLiveNode] = [
       1: MockLiveNode(nodeType: 1, tagName: "DIV", children: [2, 4]),

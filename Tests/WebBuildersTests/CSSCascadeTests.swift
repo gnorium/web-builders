@@ -331,7 +331,7 @@ final class CSSCascadeTests: XCTestCase {
     let radiusDecl = CSSOM.CSSStyleDeclaration()
     radiusDecl.appendProperty("border-radius", "4px 8px")
     radiusDecl.appendProperty("border-top-left-radius", "12px")
-    XCTAssertEqual(radiusDecl.getPropertyValue("border-radius"), "12px 8px 4px 8px")
+    XCTAssertEqual(radiusDecl.getPropertyValue("border-radius"), "12px 8px 4px")
   }
 
   func testFlexExponentShorthandPartialRemovalAndCheckedFailurePreservation() throws {

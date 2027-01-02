@@ -1648,36 +1648,149 @@ extension DOM.Element {
             }
           }
 
+          enum RawTextLexState {
+            case code
+            case singleString
+            case doubleString
+            case templateText
+            case lineComment
+            case blockComment
+            case regex(inCharClass: Bool)
+          }
+
+          func isJSIdentStart(_ byte: UInt8) -> Bool {
+            (byte >= 0x41 && byte <= 0x5A)
+              || (byte >= 0x61 && byte <= 0x7A)
+              || byte == 0x5F
+              || byte == 0x24
+              || byte >= 0x80
+          }
+
+          func isJSIdentPart(_ byte: UInt8) -> Bool {
+            isJSIdentStart(byte) || (byte >= 0x30 && byte <= 0x39)
+          }
+
+          func jsLineTerminatorLen(_ data: [UInt8], at index: Int) -> Int {
+            let byte = data[index]
+            if byte == 0x0A || byte == 0x0D { return 1 }
+            if byte == 0xE2 && index + 2 < data.count && data[index + 1] == 0x80
+              && (data[index + 2] == 0xA8 || data[index + 2] == 0xA9)
+            {
+              return 3
+            }
+            return 0
+          }
+
+          func jsUnicodeWhitespaceLen(_ data: [UInt8], at index: Int) -> Int {
+            let byte = data[index]
+            if byte == 0x20 || byte == 0x09 || byte == 0x0B || byte == 0x0C
+              || byte == 0x0A || byte == 0x0D
+            {
+              return 1
+            }
+            if byte == 0xC2 && index + 1 < data.count && data[index + 1] == 0xA0 { return 2 }
+            if index + 2 < data.count {
+              let b1 = data[index + 1]
+              let b2 = data[index + 2]
+              if byte == 0xE1 && b1 == 0x9A && b2 == 0x80 { return 3 }
+              if byte == 0xE2 {
+                if b1 == 0x80
+                  && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF)
+                {
+                  return 3
+                }
+                if b1 == 0x81 && b2 == 0x9F { return 3 }
+              }
+              if byte == 0xE3 && b1 == 0x80 && b2 == 0x80 { return 3 }
+              if byte == 0xEF && b1 == 0xBB && b2 == 0xBF { return 3 }
+            }
+            return 0
+          }
+
+          func sliceEqualsASCII(_ data: [UInt8], from start: Int, to end: Int, _ word: [UInt8]) -> Bool {
+            guard end - start == word.count else { return false }
+            var offset = 0
+            while offset < word.count {
+              if data[start + offset] != word[offset] { return false }
+              offset += 1
+            }
+            return true
+          }
+
+          func isConditionKeyword(_ data: [UInt8], from start: Int, to end: Int) -> Bool {
+            sliceEqualsASCII(data, from: start, to: end, [0x69, 0x66])  // if
+              || sliceEqualsASCII(data, from: start, to: end, [0x77, 0x68, 0x69, 0x6C, 0x65])  // while
+              || sliceEqualsASCII(data, from: start, to: end, [0x66, 0x6F, 0x72])  // for
+              || sliceEqualsASCII(data, from: start, to: end, [0x77, 0x69, 0x74, 0x68])  // with
+          }
+
+          func isRegexPrefixKeyword(_ data: [UInt8], from start: Int, to end: Int) -> Bool {
+            sliceEqualsASCII(data, from: start, to: end, [0x72, 0x65, 0x74, 0x75, 0x72, 0x6E])  // return
+              || sliceEqualsASCII(data, from: start, to: end, [0x74, 0x68, 0x72, 0x6F, 0x77])  // throw
+              || sliceEqualsASCII(data, from: start, to: end, [0x63, 0x61, 0x73, 0x65])  // case
+              || sliceEqualsASCII(data, from: start, to: end, [0x64, 0x65, 0x6C, 0x65, 0x74, 0x65])  // delete
+              || sliceEqualsASCII(data, from: start, to: end, [0x76, 0x6F, 0x69, 0x64])  // void
+              || sliceEqualsASCII(data, from: start, to: end, [0x74, 0x79, 0x70, 0x65, 0x6F, 0x66])  // typeof
+              || sliceEqualsASCII(data, from: start, to: end, [0x79, 0x69, 0x65, 0x6C, 0x64])  // yield
+              || sliceEqualsASCII(data, from: start, to: end, [0x61, 0x77, 0x61, 0x69, 0x74])  // await
+              || sliceEqualsASCII(data, from: start, to: end, [0x69, 0x6E])  // in
+              || sliceEqualsASCII(data, from: start, to: end, [0x69, 0x6E, 0x73, 0x74, 0x61, 0x6E, 0x63, 0x65, 0x6F, 0x66])  // instanceof
+              || sliceEqualsASCII(data, from: start, to: end, [0x6F, 0x66])  // of
+              || sliceEqualsASCII(data, from: start, to: end, [0x6E, 0x65, 0x77])  // new
+              || sliceEqualsASCII(data, from: start, to: end, [0x65, 0x6C, 0x73, 0x65])  // else
+              || sliceEqualsASCII(data, from: start, to: end, [0x64, 0x6F])  // do
+          }
+
+          func isStatementOnlyRegexKeyword(_ data: [UInt8], from start: Int, to end: Int) -> Bool {
+            sliceEqualsASCII(data, from: start, to: end, [0x65, 0x6C, 0x73, 0x65])  // else
+              || sliceEqualsASCII(data, from: start, to: end, [0x64, 0x6F])  // do
+          }
+
           var closeStart = -1
           var closeEnd = -1
           var fallbackCloseStart = -1
           var fallbackCloseEnd = -1
           var j = bodyStart
-          var strQuote: UInt8 = 0
-          var escaped = false
-          var inLineComment = false
-          var inBlockComment = false
+          var lexState = RawTextLexState.code
+          var expectRegex = true
+          var canStartObjectLiteral = false
+          var afterDot = false
+          var lastKeywordTakesParenCondition = false
+          var parenEndsCondition: [Bool] = []
+          var braceIsExpression: [Bool] = []
+          var templateBraceDepths: [Int] = []
 
           while j < bytes.count {
             let b = bytes[j]
-            if bytes[j] == 0x3C,
+            if b == 0x3C,
               matchesASCIIPrefixCaseInsensitive(bytes, at: j, literal: closePrefix)
             {
               let afterName = j + closePrefix.count
-              if afterName < bytes.count
-                && (bytes[afterName] == 0x3E || isHTMLMarkupSpace(bytes[afterName]) || bytes[afterName] == 0x2F)
-              {
-                var endOfClose = afterName
-                while endOfClose < bytes.count && bytes[endOfClose] != 0x3E { endOfClose += 1 }
-                if endOfClose < bytes.count {
-                  fallbackCloseStart = j
-                  fallbackCloseEnd = endOfClose + 1
-                  if !isScript && !isStyle {
+              if !isScript && !isStyle {
+                if afterName < bytes.count
+                  && (bytes[afterName] == 0x3E || isHTMLMarkupSpace(bytes[afterName]) || bytes[afterName] == 0x2F)
+                {
+                  var endOfClose = afterName
+                  while endOfClose < bytes.count && bytes[endOfClose] != 0x3E { endOfClose += 1 }
+                  if endOfClose < bytes.count {
                     closeStart = j
                     closeEnd = endOfClose + 1
                     break
                   }
-                  if strQuote == 0 && !inLineComment && !inBlockComment {
+                }
+              } else if afterName < bytes.count
+                && (bytes[afterName] == 0x3E || isHTMLMarkupSpace(bytes[afterName]))
+              {
+                var endOfClose = afterName
+                while endOfClose < bytes.count && isHTMLMarkupSpace(bytes[endOfClose]) {
+                  endOfClose += 1
+                }
+                if endOfClose < bytes.count && bytes[endOfClose] == 0x3E {
+                  if fallbackCloseStart < 0 {
+                    fallbackCloseStart = j
+                    fallbackCloseEnd = endOfClose + 1
+                  }
+                  if case .code = lexState, templateBraceDepths.isEmpty {
                     closeStart = j
                     closeEnd = endOfClose + 1
                     break
@@ -1687,44 +1800,259 @@ extension DOM.Element {
             }
 
             if isScript || isStyle {
-              if inLineComment {
-                if b == 0x0A || b == 0x0D { inLineComment = false }
-              } else if inBlockComment {
+              switch lexState {
+              case .lineComment:
+                let lt = jsLineTerminatorLen(bytes, at: j)
+                if lt > 0 {
+                  lexState = .code
+                  j += lt
+                  continue
+                }
+              case .blockComment:
                 if b == 0x2A && j + 1 < bytes.count && bytes[j + 1] == 0x2F {
-                  inBlockComment = false
+                  lexState = .code
                   j += 2
                   continue
                 }
-              } else if strQuote != 0 {
-                if escaped {
-                  escaped = false
-                } else if b == 0x5C {
-                  escaped = true
-                } else if b == strQuote {
-                  strQuote = 0
+              case .singleString, .doubleString:
+                let quote: UInt8
+                switch lexState {
+                case .singleString: quote = 0x27
+                default: quote = 0x22
                 }
-              } else {
+                if b == 0x5C {
+                  if j + 2 < bytes.count && bytes[j + 1] == 0x0D && bytes[j + 2] == 0x0A {
+                    j += 3
+                  } else {
+                    j += (j + 1 < bytes.count) ? 2 : 1
+                  }
+                  continue
+                }
+                if b == quote || b == 0x0A || b == 0x0D {
+                  lexState = .code
+                  expectRegex = false
+                  canStartObjectLiteral = false
+                  afterDot = false
+                  lastKeywordTakesParenCondition = false
+                }
+              case .templateText:
+                if b == 0x5C {
+                  if j + 2 < bytes.count && bytes[j + 1] == 0x0D && bytes[j + 2] == 0x0A {
+                    j += 3
+                  } else {
+                    j += (j + 1 < bytes.count) ? 2 : 1
+                  }
+                  continue
+                }
+                if b == 0x24 && j + 1 < bytes.count && bytes[j + 1] == 0x7B {
+                  templateBraceDepths.append(0)
+                  lexState = .code
+                  expectRegex = true
+                  canStartObjectLiteral = true
+                  afterDot = false
+                  lastKeywordTakesParenCondition = false
+                  j += 2
+                  continue
+                }
+                if b == 0x60 {
+                  lexState = .code
+                  expectRegex = false
+                  canStartObjectLiteral = false
+                  afterDot = false
+                  lastKeywordTakesParenCondition = false
+                }
+              case .regex(let inCharClass):
+                if b == 0x5C {
+                  if j + 1 < bytes.count && jsLineTerminatorLen(bytes, at: j + 1) == 0 {
+                    j += 2
+                  } else {
+                    j += 1
+                  }
+                  continue
+                }
+                let lt = jsLineTerminatorLen(bytes, at: j)
+                if lt > 0 {
+                  lexState = .code
+                  expectRegex = false
+                  canStartObjectLiteral = false
+                  afterDot = false
+                  lastKeywordTakesParenCondition = false
+                  j += lt
+                  continue
+                }
+                if inCharClass {
+                  if b == 0x5D { lexState = .regex(inCharClass: false) }
+                } else if b == 0x5B {
+                  lexState = .regex(inCharClass: true)
+                } else if b == 0x2F {
+                  lexState = .code
+                  expectRegex = false
+                  canStartObjectLiteral = false
+                  afterDot = false
+                  lastKeywordTakesParenCondition = false
+                }
+              case .code:
                 if isJSON {
-                  if b == 0x22 { strQuote = b }
+                  if b == 0x22 { lexState = .doubleString }
                 } else if isStyle {
-                  if b == 0x22 || b == 0x27 {
-                    strQuote = b
+                  if b == 0x22 {
+                    lexState = .doubleString
+                  } else if b == 0x27 {
+                    lexState = .singleString
                   } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2A {
-                    inBlockComment = true
+                    lexState = .blockComment
                     j += 2
                     continue
                   }
                 } else {
-                  if b == 0x22 || b == 0x27 || b == 0x60 {
-                    strQuote = b
+                  let ws = jsUnicodeWhitespaceLen(bytes, at: j)
+                  if ws > 0 {
+                    j += ws
+                    continue
+                  }
+                  if b == 0x22 {
+                    lexState = .doubleString
+                  } else if b == 0x27 {
+                    lexState = .singleString
+                  } else if b == 0x60 {
+                    lexState = .templateText
                   } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2F {
-                    inLineComment = true
+                    lexState = .lineComment
                     j += 2
                     continue
                   } else if b == 0x2F && j + 1 < bytes.count && bytes[j + 1] == 0x2A {
-                    inBlockComment = true
+                    lexState = .blockComment
                     j += 2
                     continue
+                  } else if b == 0x2F {
+                    if expectRegex {
+                      lexState = .regex(inCharClass: false)
+                    } else {
+                      expectRegex = true
+                      canStartObjectLiteral = true
+                    }
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x3D && j + 1 < bytes.count && bytes[j + 1] == 0x3E {
+                    expectRegex = true
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                    j += 2
+                    continue
+                  } else if b == 0x7B {
+                    if !templateBraceDepths.isEmpty {
+                      templateBraceDepths[templateBraceDepths.count - 1] += 1
+                    }
+                    braceIsExpression.append(canStartObjectLiteral)
+                    expectRegex = true
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x7D {
+                    if !templateBraceDepths.isEmpty {
+                      if templateBraceDepths[templateBraceDepths.count - 1] == 0 {
+                        templateBraceDepths.removeLast()
+                        lexState = .templateText
+                        afterDot = false
+                        lastKeywordTakesParenCondition = false
+                        j += 1
+                        continue
+                      }
+                      templateBraceDepths[templateBraceDepths.count - 1] -= 1
+                    }
+                    let wasExpr = braceIsExpression.popLast() ?? false
+                    expectRegex = !wasExpr
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x28 {
+                    parenEndsCondition.append(lastKeywordTakesParenCondition)
+                    expectRegex = true
+                    canStartObjectLiteral = true
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x29 {
+                    expectRegex = parenEndsCondition.popLast() ?? false
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x5D {
+                    expectRegex = false
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                  } else if b == 0x2E {
+                    if j + 1 < bytes.count && bytes[j + 1] >= 0x30 && bytes[j + 1] <= 0x39 {
+                      expectRegex = false
+                      canStartObjectLiteral = false
+                      afterDot = false
+                    } else {
+                      afterDot = true
+                      expectRegex = false
+                      canStartObjectLiteral = false
+                    }
+                    lastKeywordTakesParenCondition = false
+                  } else if (b == 0x2B && j + 1 < bytes.count && bytes[j + 1] == 0x2B)
+                    || (b == 0x2D && j + 1 < bytes.count && bytes[j + 1] == 0x2D)
+                  {
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                    j += 2
+                    continue
+                  } else if b >= 0x30 && b <= 0x39 {
+                    var numEnd = j + 1
+                    while numEnd < bytes.count {
+                      let nb = bytes[numEnd]
+                      if (nb >= 0x30 && nb <= 0x39)
+                        || (nb >= 0x41 && nb <= 0x5A)
+                        || (nb >= 0x61 && nb <= 0x7A)
+                        || nb == 0x5F
+                      {
+                        numEnd += 1
+                      } else {
+                        break
+                      }
+                    }
+                    expectRegex = false
+                    canStartObjectLiteral = false
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
+                    j = numEnd
+                    continue
+                  } else if isJSIdentStart(b) {
+                    var identEnd = j + 1
+                    while identEnd < bytes.count
+                      && jsUnicodeWhitespaceLen(bytes, at: identEnd) == 0
+                      && isJSIdentPart(bytes[identEnd])
+                    {
+                      identEnd += 1
+                    }
+                    if afterDot {
+                      expectRegex = false
+                      canStartObjectLiteral = false
+                      lastKeywordTakesParenCondition = false
+                    } else if isConditionKeyword(bytes, from: j, to: identEnd) {
+                      expectRegex = false
+                      canStartObjectLiteral = false
+                      lastKeywordTakesParenCondition = true
+                    } else if isRegexPrefixKeyword(bytes, from: j, to: identEnd) {
+                      expectRegex = true
+                      canStartObjectLiteral = !isStatementOnlyRegexKeyword(bytes, from: j, to: identEnd)
+                      lastKeywordTakesParenCondition = false
+                    } else {
+                      expectRegex = false
+                      canStartObjectLiteral = false
+                      lastKeywordTakesParenCondition = false
+                    }
+                    afterDot = false
+                    j = identEnd
+                    continue
+                  } else {
+                    expectRegex = true
+                    canStartObjectLiteral = b != 0x3B
+                    afterDot = false
+                    lastKeywordTakesParenCondition = false
                   }
                 }
               }

@@ -2,6 +2,7 @@ import DOMBuilder
 import Foundation
 import HTMLBuilder
 import JSBuilder
+import WebTypes
 import XMLBuilder
 import XCTest
 
