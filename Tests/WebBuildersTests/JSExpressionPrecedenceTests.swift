@@ -175,4 +175,80 @@ final class JSExpressionPrecedenceTests: XCTestCase {
     XCTAssertTrue(renderedBlock.hasPrefix("f(0);\nf(1);\n"))
     XCTAssertTrue(renderedBlock.hasSuffix("\nf(999);"))
   }
+
+  func testTemplateLiteralPlaceholderMatchingPreservesLeftmostLongestOrderAndLinearScaling() {
+    // Leftmost start beats a later-starting match even when the later match ends first or is longer.
+    XCTAssertEqual(
+      JSExpression.templateLiteral("abcdef", [("abcd", .number(1)), ("bc", .number(2))]).build(),
+      "`${1}ef`"
+    )
+    XCTAssertEqual(
+      JSExpression.templateLiteral(
+        "xabcde",
+        [("xabcdZ", .number(0)), ("ab", .number(1)), ("abc", .number(2)), ("bcde", .number(3))]
+      ).build(),
+      "`x${2}de`"
+    )
+    XCTAssertEqual(
+      JSExpression.templateLiteral("abc", [("ab", .number(1)), ("bc", .number(2))]).build(),
+      "`${1}c`"
+    )
+
+    // Overlapping prefix tower selects longest match at each leftmost position.
+    XCTAssertEqual(
+      JSExpression.templateLiteral(
+        "aaaaaaaaa",
+        [("a", .number(1)), ("aa", .number(2)), ("aaa", .number(3)), ("aaaa", .number(4))]
+      ).build(),
+      "`${4}${4}${1}`"
+    )
+
+    // Equal-length alternatives and first-listed duplicate tie-breaking.
+    XCTAssertEqual(
+      JSExpression.templateLiteral("tok tok", [("tok", .number(1)), ("tok", .number(2))]).build(),
+      "`${1} ${1}`"
+    )
+    XCTAssertEqual(
+      JSExpression.templateLiteral("abcd", [("ab", .number(1)), ("cd", .number(2))]).build(),
+      "`${1}${2}`"
+    )
+
+    // Multibyte UTF-8 placeholders and empty/oversized placeholder edge cases.
+    XCTAssertEqual(
+      JSExpression.templateLiteral(
+        "αβγδε📜αβ",
+        [("αβ", .number(1)), ("αβγ", .number(2)), ("δε", .number(3)), ("📜", .string("scroll"))]
+      ).build(),
+      #"`${2}${3}${"scroll"}${1}`"#
+    )
+    XCTAssertEqual(
+      JSExpression.templateLiteral("", [("a", .number(1))]).build(),
+      "``"
+    )
+    XCTAssertEqual(
+      JSExpression.templateLiteral("ab", [("", .number(0)), ("abcdef", .number(1))]).build(),
+      "`ab`"
+    )
+
+    // Single-placeholder worst-case prefix backtracking input completes in linear time.
+    let longA = String(repeating: "a", count: 32_768)
+    let mismatchPattern = String(repeating: "a", count: 16_384) + "b"
+    XCTAssertEqual(
+      JSExpression.templateLiteral(longA, [(mismatchPattern, .number(1))]).build(),
+      "`\(longA)`"
+    )
+    let matchInput = String(repeating: "a", count: 16_384) + mismatchPattern
+    XCTAssertEqual(
+      JSExpression.templateLiteral(matchInput, [(mismatchPattern, .number(42))]).build(),
+      "`\(String(repeating: "a", count: 16_384))${42}`"
+    )
+
+    // Multi-placeholder adversarial backtracking input completes in linear time.
+    let multiShort = String(repeating: "a", count: 10_000)
+    let multiRendered = JSExpression.templateLiteral(
+      multiShort,
+      [("a", .number(1)), (String(repeating: "a", count: 4_096) + "b", .number(2))]
+    ).build()
+    XCTAssertEqual(multiRendered, "`\(String(repeating: "${1}", count: 10_000))`")
+  }
 }

@@ -6,8 +6,8 @@ import WebTypes
 extension HTML {
   public class HTMLPreElement: HTMLElement {
     /// Creates a `<pre>` element. HTML serialization in `DOM.Element`
-    /// prepends an extra `\n` when the content begins with `\n` or `\r` so HTML5's
-    /// leading-newline strip preserves the exact content on round-trip parsing.
+    /// escapes carriage returns as `&#13;` and prepends an extra `\n` when the
+    /// content begins with `\n` so HTML5's leading-LF strip preserves exact values.
     public init(@HTMLBuilder content: () -> [DOM.Node] = { [] }) { super.init("pre", inline: true) { content() } }
     public override init(id: Int32) { super.init(id: id) }
   }

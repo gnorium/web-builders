@@ -5,6 +5,7 @@ import HTMLBuilder
 import JSONFormat
 import JSONImportMapFormat
 import JSONLDFormat
+import SVGBuilder
 import WebTypes
 import XCTest
 
@@ -87,22 +88,41 @@ final class DOMSerializationTests: XCTestCase {
   }
 
   func testMarkupNamesRejectDelimitersControlsAndNoncharacters() {
-    let invalid = [
+    let invalidForAll = [
       "", "a b", "a\t", "a\n", "a\0", "a\u{1F}", "a\u{7F}", "a\"", "a'", "<", ">", "/", "=",
       "a\u{80}", "a\u{9F}", "\u{FFFE}", "\u{FFFF}", "\u{1FFFE}", "\u{10FFFF}",
       String(decoding: [0xEF, 0xB7, 0x90], as: UTF8.self),  // U+FDD0
       String(decoding: [0xEF, 0xB7, 0xAF], as: UTF8.self),  // U+FDEF
     ]
-    for name in invalid {
+    for name in invalidForAll {
       XCTAssertFalse(DOM.Element.isValidTagName(name))
       XCTAssertFalse(DOM.Element.isValidAttributeName(name))
       let element = DOM.Element(ns: .html, tag: name, children: [DOM.Text("content")], selfClosing: true)
       XCTAssertEqual(element.render(), "")
     }
-    for name in ["a-b", "é", "x\u{A0}", "x\u{FDCF}", "x\u{FDF0}", "x\u{10FFFD}", "svg:use"] {
-      XCTAssertTrue(DOM.Element.isValidTagName(name))
-      XCTAssertTrue(DOM.Element.isValidAttributeName(name))
+
+    // HTML tag-open state requires an ASCII alphabetic first byte; attribute names stay independent.
+    for invalidHTMLTag in ["1item", "-item", "é", "_item", ":item"] {
+      XCTAssertFalse(DOM.Element.isValidTagName(invalidHTMLTag), "HTML tag must reject \(invalidHTMLTag)")
+      XCTAssertFalse(DOM.Element.isValidTagName(invalidHTMLTag, ns: .html))
+      XCTAssertTrue(DOM.Element.isValidAttributeName(invalidHTMLTag), "Attribute name may accept \(invalidHTMLTag)")
+      let htmlEl = DOM.Element(ns: .html, tag: invalidHTMLTag, children: [DOM.Text("x")])
+      XCTAssertEqual(htmlEl.render(), "")
     }
+    // XML/foreign tag names accept non-ASCII XML NameStartChars like "é" while still rejecting leading digits/hyphens.
+    XCTAssertTrue(DOM.Element.isValidTagName("é", ns: .svg))
+    XCTAssertFalse(DOM.Element.isValidTagName("1item", ns: .svg))
+    XCTAssertFalse(DOM.Element.isValidTagName("-item", ns: .svg))
+    XCTAssertEqual(DOM.Element(ns: .svg, tag: "é", children: [DOM.Text("x")]).render(), "")
+
+    for name in ["a-b", "my-card-1", "x-é", "x\u{A0}", "x\u{FDCF}", "x\u{FDF0}", "x\u{10FFFD}", "svg:use"] {
+      XCTAssertTrue(DOM.Element.isValidTagName(name), "Valid HTML tag rejected: \(name)")
+      XCTAssertTrue(DOM.Element.isValidAttributeName(name), "Valid attribute rejected: \(name)")
+    }
+    XCTAssertEqual(
+      DOM.Element(ns: .html, tag: "my-card-1", children: [DOM.Text("ok")]).render(),
+      "<my-card-1>ok</my-card-1>"
+    )
   }
 
   func testAttributeValidationAppliesAtConstructionMutationAndRendering() {
@@ -165,8 +185,11 @@ final class DOMSerializationTests: XCTestCase {
   private struct MockLiveNode {
     var nodeType: Int32
     var tagName: String = ""
+    var namespaceURI: String? = DOM.Namespace.html.rawValue
     var attributes: [(String, String)] = []
     var textContent: String = ""
+    var processingInstructionTarget: String = ""
+    var processingInstructionData: String = ""
     var innerHTML: String = ""
     var children: [Int32] = []
   }
@@ -176,6 +199,7 @@ final class DOMSerializationTests: XCTestCase {
 
     func nodeType(of id: Int32) -> Int32 { nodes[id]?.nodeType ?? 0 }
     func tagName(of id: Int32) -> String { nodes[id]?.tagName ?? "" }
+    func namespaceURI(of id: Int32) -> String? { nodes[id]?.namespaceURI }
     func attributeNames(of id: Int32) -> String? {
       guard let attrs = nodes[id]?.attributes else { return nil }
       return attrs.map(\.0).joined(separator: " ")
@@ -184,6 +208,12 @@ final class DOMSerializationTests: XCTestCase {
       nodes[id]?.attributes.last(where: { $0.0 == name })?.1
     }
     func textContent(of id: Int32) -> String { nodes[id]?.textContent ?? "" }
+    func processingInstructionTarget(of id: Int32) -> String {
+      nodes[id]?.processingInstructionTarget ?? ""
+    }
+    func processingInstructionData(of id: Int32) -> String {
+      nodes[id]?.processingInstructionData ?? ""
+    }
     func innerHTML(of id: Int32) -> String { nodes[id]?.innerHTML ?? "" }
     func childIDs(of id: Int32) -> [Int32] { nodes[id]?.children ?? [] }
   }
@@ -294,8 +324,19 @@ final class DOMSerializationTests: XCTestCase {
   func testLiveSubtreeSerializationPreservesForeignSVGCaseAndPreLeadingNewline() {
     let tree: [Int32: MockLiveNode] = [
       1: MockLiveNode(nodeType: 1, tagName: "DIV", children: [2, 4]),
-      2: MockLiveNode(nodeType: 1, tagName: "svg", attributes: [("viewBox", "0 0 10 10")], children: [3]),
-      3: MockLiveNode(nodeType: 1, tagName: "linearGradient", attributes: [("gradientUnits", "userSpaceOnUse")]),
+      2: MockLiveNode(
+        nodeType: 1,
+        tagName: "svg",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        attributes: [("viewBox", "0 0 10 10")],
+        children: [3]
+      ),
+      3: MockLiveNode(
+        nodeType: 1,
+        tagName: "linearGradient",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        attributes: [("gradientUnits", "userSpaceOnUse")]
+      ),
       4: MockLiveNode(nodeType: 1, tagName: "PRE", children: [5]),
       5: MockLiveNode(nodeType: 3, textContent: "\nline 1"),
     ]
@@ -304,6 +345,83 @@ final class DOMSerializationTests: XCTestCase {
     XCTAssertEqual(
       rendered,
       "<div><svg viewBox=\"0 0 10 10\"><linearGradient gradientUnits=\"userSpaceOnUse\"></linearGradient></svg><pre>\n\nline 1</pre></div>"
+    )
+  }
+
+  func testForeignScriptAndStyleEscapeCharacterDataInBothVirtualAndLiveSerialization() {
+    // Virtual SVG <style> and <script> escape `&`, `<`, `>`, and CR instead of using HTML raw-text rules.
+    let svgStyle = DOM.Element(ns: .svg, tag: "style", children: [DOM.Text("A&amp;B\r")])
+    XCTAssertEqual(svgStyle.render(), "<style>A&amp;amp;B&#13;</style>")
+
+    let svgScript = DOM.Element(ns: .svg, tag: "script", children: [DOM.Text("if (a < b && c > d) 'A&amp;B'")])
+    XCTAssertEqual(svgScript.render(), "<script>if (a &lt; b &amp;&amp; c &gt; d) 'A&amp;amp;B'</script>")
+
+    // HTML <style> and <script> continue to use HTML raw-text rules.
+    let htmlStyle = DOM.Element(ns: .html, tag: "style", children: [DOM.Text("A&amp;B")])
+    XCTAssertEqual(htmlStyle.render(), "<style>A&amp;B</style>")
+    let htmlScript = DOM.Element(ns: .html, tag: "script", children: [DOM.Text("if (a < b && c > d) 'A&amp;B'")])
+    XCTAssertEqual(htmlScript.render(), "<script>if (a < b && c > d) 'A&amp;B'</script>")
+
+    // Live serializer uses actual namespaceURI (not tag capitalization) to decide raw-text vs escaped text.
+    let liveTree: [Int32: MockLiveNode] = [
+      1: MockLiveNode(nodeType: 1, tagName: "DIV", children: [2, 6, 8]),
+      2: MockLiveNode(
+        nodeType: 1,
+        tagName: "svg",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        children: [3, 4]
+      ),
+      3: MockLiveNode(
+        nodeType: 1,
+        tagName: "style",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        children: [5]
+      ),
+      4: MockLiveNode(
+        nodeType: 1,
+        tagName: "script",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        children: [10]
+      ),
+      5: MockLiveNode(nodeType: 3, textContent: "A&amp;B"),
+      6: MockLiveNode(
+        nodeType: 1,
+        tagName: "style",
+        namespaceURI: DOM.Namespace.html.rawValue,
+        children: [7]
+      ),
+      7: MockLiveNode(nodeType: 3, textContent: "A&amp;B"),
+      8: MockLiveNode(
+        nodeType: 1,
+        tagName: "G",
+        namespaceURI: DOM.Namespace.svg.rawValue,
+        children: [9]
+      ),
+      9: MockLiveNode(nodeType: 3, textContent: "A&B"),
+      10: MockLiveNode(nodeType: 3, textContent: "if (a < b) 'A&amp;B'"),
+    ]
+    let rendered = renderLiveNode(1, in: liveTree)
+    XCTAssertEqual(
+      rendered,
+      "<div><svg><style>A&amp;amp;B</style><script>if (a &lt; b) 'A&amp;amp;B'</script></svg><style>A&amp;B</style><G>A&amp;B</G></div>"
+    )
+  }
+
+  func testLiveSubtreeSerializationPreservesCDATAAndProcessingInstructions() {
+    let tree: [Int32: MockLiveNode] = [
+      1: MockLiveNode(nodeType: 1, tagName: "svg", namespaceURI: DOM.Namespace.svg.rawValue, children: [2, 3, 4]),
+      2: MockLiveNode(nodeType: 4, textContent: "A&B<C>\rD"),
+      3: MockLiveNode(
+        nodeType: 7,
+        processingInstructionTarget: "xml-stylesheet",
+        processingInstructionData: "type=\"text/xsl\" href=\"style.xsl\""
+      ),
+      4: MockLiveNode(nodeType: 1, tagName: "PRE", namespaceURI: DOM.Namespace.html.rawValue, children: [5]),
+      5: MockLiveNode(nodeType: 4, textContent: "\nfirst"),
+    ]
+    XCTAssertEqual(
+      renderLiveNode(1, in: tree),
+      "<svg>A&amp;B&lt;C&gt;&#13;D<?xml-stylesheet type=\"text/xsl\" href=\"style.xsl\"><pre>\n\nfirst</pre></svg>"
     )
   }
 
@@ -373,7 +491,9 @@ final class DOMSerializationTests: XCTestCase {
       case createElementNS(id: Int32, ns: String, tag: String)
       case createText(id: Int32, content: String)
       case createFragment(id: Int32)
+      case templateContent(templateID: Int32, contentID: Int32)
       case setAttribute(id: Int32, name: String, value: String)
+      case setAttributeNS(id: Int32, ns: String, name: String, value: String)
       case appendChild(parent: Int32, child: Int32)
       case insertBefore(parent: Int32, newChild: Int32, reference: Int32)
       case forget(id: Int32)
@@ -381,6 +501,7 @@ final class DOMSerializationTests: XCTestCase {
 
     var nextID: Int32 = 100
     var ops: [Op] = []
+    var templateContentMap: [Int32: Int32] = [:]
 
     mutating func createElement(_ tag: String) -> Int32 {
       let id = nextID; nextID += 1
@@ -402,8 +523,23 @@ final class DOMSerializationTests: XCTestCase {
       ops.append(.createFragment(id: id))
       return id
     }
+    mutating func templateContent(_ elementID: Int32) -> Int32 {
+      if let existing = templateContentMap[elementID] {
+        ops.append(.templateContent(templateID: elementID, contentID: existing))
+        return existing
+      }
+      let contentID = nextID; nextID += 1
+      templateContentMap[elementID] = contentID
+      ops.append(.templateContent(templateID: elementID, contentID: contentID))
+      return contentID
+    }
     mutating func setAttribute(_ elementID: Int32, _ name: String, _ value: String) {
       ops.append(.setAttribute(id: elementID, name: name, value: value))
+    }
+    mutating func setAttributeNS(
+      _ elementID: Int32, _ namespaceURI: String, _ qualifiedName: String, _ value: String
+    ) {
+      ops.append(.setAttributeNS(id: elementID, ns: namespaceURI, name: qualifiedName, value: value))
     }
     mutating func appendChild(_ parentID: Int32, _ childID: Int32) {
       ops.append(.appendChild(parent: parentID, child: childID))
@@ -413,6 +549,63 @@ final class DOMSerializationTests: XCTestCase {
     }
     mutating func forgetIfDetached(_ nodeID: Int32) {
       ops.append(.forget(id: nodeID))
+    }
+
+    /// Replays recorded operations into an in-memory DOM graph and returns
+    /// visible textContent starting from `rootID` (ignoring inert template contents
+    /// unless `includeTemplateContent` is true).
+    func replayTextContent(from rootID: Int32, includeTemplateContent: Bool = false) -> String {
+      var childrenByParent: [Int32: [Int32]] = [:]
+      var textByID: [Int32: String] = [:]
+      var isFragment: Set<Int32> = []
+      var templateContentByTemplate: [Int32: Int32] = [:]
+
+      for op in ops {
+        switch op {
+        case .createText(let id, let content):
+          textByID[id] = content
+        case .createFragment(let id):
+          isFragment.insert(id)
+        case .templateContent(let templateID, let contentID):
+          templateContentByTemplate[templateID] = contentID
+          isFragment.insert(contentID)
+        case .appendChild(let parent, let child):
+          if isFragment.contains(child) {
+            let moved = childrenByParent.removeValue(forKey: child) ?? []
+            childrenByParent[parent, default: []].append(contentsOf: moved)
+          } else {
+            childrenByParent[parent, default: []].append(child)
+          }
+        case .insertBefore(let parent, let child, let ref):
+          let nodes = isFragment.contains(child)
+            ? (childrenByParent.removeValue(forKey: child) ?? [])
+            : [child]
+          var list = childrenByParent[parent, default: []]
+          if ref >= 0, let idx = list.firstIndex(of: ref) {
+            list.insert(contentsOf: nodes, at: idx)
+          } else {
+            list.append(contentsOf: nodes)
+          }
+          childrenByParent[parent] = list
+        default:
+          break
+        }
+      }
+
+      func collect(_ id: Int32, into out: inout String) {
+        if let text = textByID[id] {
+          out.append(text)
+        }
+        for child in childrenByParent[id] ?? [] {
+          collect(child, into: &out)
+        }
+        if includeTemplateContent, let contentID = templateContentByTemplate[id] {
+          collect(contentID, into: &out)
+        }
+      }
+      var result = ""
+      collect(rootID, into: &result)
+      return result
     }
   }
 
@@ -532,10 +725,374 @@ final class DOMSerializationTests: XCTestCase {
     }
     let loader = try String(contentsOf: loaderURL, encoding: .utf8)
     XCTAssertTrue(loader.contains("document_createDocumentFragment()"))
+    XCTAssertTrue(loader.contains("template_content(elementId)"))
+    XCTAssertTrue(loader.contains("element_setAttributeNS("))
+    XCTAssertTrue(loader.contains("element_getAttributeNS("))
+    XCTAssertTrue(loader.contains("element_getNamespaceURI("))
+    XCTAssertTrue(loader.contains("processingInstruction_target("))
+    XCTAssertTrue(loader.contains("processingInstruction_data("))
     XCTAssertTrue(loader.contains("element_appendChild: unresolved DOM handle"))
     XCTAssertTrue(loader.contains("if (referenceChildId !== -1)"))
     XCTAssertTrue(loader.contains("element_insertBefore: invalid non-nil reference handle"))
     XCTAssertTrue(loader.contains("element_insertBefore: unresolved reference handle"))
     XCTAssertFalse(loader.contains("parent.insertBefore(newChild, refChild || null)"))
+  }
+
+  // MARK: - SSR / Live DOM Sibling Spacing Parity
+
+  func testMaterializationMatchesHTMLSiblingSpacingAcrossContainersAndFragments() {
+    let cases: [(label: String, node: DOM.Node, expectedHTML: String, expectedText: String)] = [
+      (
+        "block parent with phrasing siblings",
+        div {
+          span("New")
+          span("York")
+        },
+        "<div><span>New</span> <span>York</span></div>",
+        "New York"
+      ),
+      (
+        "nested fragments inside block parent",
+        div {
+          span("New")
+          DOM.DocumentFragment([DOM.DocumentFragment([span("York")]), span("City")])
+        },
+        "<div><span>New</span> <span>York</span> <span>City</span></div>",
+        "New York City"
+      ),
+      (
+        "inline parent suppresses phrasing spacing",
+        span {
+          span("New")
+          span("York")
+        },
+        "<span><span>New</span><span>York</span></span>",
+        "NewYork"
+      ),
+      (
+        "pre parent suppresses phrasing spacing including nested blocks",
+        pre {
+          div {
+            span("New")
+            span("York")
+          }
+        },
+        "<pre><div><span>New</span><span>York</span></div></pre>",
+        "NewYork"
+      ),
+      (
+        "direct text packs outer block without affecting nested non-pre block",
+        div {
+          "City:"
+          div {
+            span("New")
+            span("York")
+          }
+        },
+        "<div>City:<div><span>New</span> <span>York</span></div></div>",
+        "City:New York"
+      ),
+      (
+        "inert invalid element skipped between phrasing siblings",
+        div {
+          span("New")
+          DOM.Element(ns: .html, tag: "bad name")
+          DOM.DocumentFragment([DOM.Element(ns: .html, tag: "1item")])
+          span("York")
+        },
+        "<div><span>New</span> <span>York</span></div>",
+        "New York"
+      ),
+    ]
+
+    for item in cases {
+      XCTAssertEqual(item.node.render(), item.expectedHTML, "HTML mismatch for \(item.label)")
+      let liveParent = DOM.Element(id: 1)
+      var bridge = RecordingDOMMutator()
+      liveParent.appendChild(item.node, using: &bridge)
+      XCTAssertEqual(
+        bridge.replayTextContent(from: 1),
+        item.expectedText,
+        "Live DOM visible text mismatch for \(item.label)"
+      )
+    }
+  }
+
+  // MARK: - HTMLTemplateElement Content Materialization
+
+  func testMaterializingTemplatesPopulatesContentFragmentRecursively() {
+    let simple = template { span("Example") }
+    XCTAssertEqual(simple.content.children.count, 1)
+    XCTAssertEqual(simple.render(), "<template><span>Example</span></template>")
+
+    let liveParent = DOM.Element(id: 1)
+    var bridge = RecordingDOMMutator()
+    liveParent.appendChild(simple, using: &bridge)
+    // Template element (100) has 0 direct children; its content fragment (101) receives <span>Example</span>.
+    XCTAssertEqual(
+      bridge.ops,
+      [
+        .createElement(id: 100, tag: "template"),
+        .templateContent(templateID: 100, contentID: 101),
+        .createElement(id: 102, tag: "span"),
+        .appendChild(parent: 101, child: 102),
+        .createText(id: 103, content: "Example"),
+        .appendChild(parent: 102, child: 103),
+        .appendChild(parent: 1, child: 100),
+      ]
+    )
+    XCTAssertFalse(bridge.ops.contains { if case .appendChild(parent: 100, child: _) = $0 { return true }; return false })
+    XCTAssertEqual(bridge.replayTextContent(from: 1, includeTemplateContent: false), "")
+    XCTAssertEqual(bridge.replayTextContent(from: 1, includeTemplateContent: true), "Example")
+
+    // Nested templates recursively populate each template's own content fragment.
+    let nested = template {
+      span("Outer")
+      template {
+        span("Inner")
+      }
+    }
+    bridge = RecordingDOMMutator()
+    liveParent.appendChild(nested, using: &bridge)
+    XCTAssertEqual(bridge.replayTextContent(from: 1, includeTemplateContent: false), "")
+    XCTAssertEqual(bridge.replayTextContent(from: 1, includeTemplateContent: true), "Outer Inner")
+    let templateContentCalls = bridge.ops.filter {
+      if case .templateContent = $0 { return true }
+      return false
+    }
+    XCTAssertEqual(templateContentCalls.count, 2)
+  }
+
+  // MARK: - Namespaced Foreign Attributes During Materialization & Live Mutation
+
+  func testForeignAttributesUseSetAttributeNSOnMaterializationAndLiveMutation() {
+    let iconUse = use()
+      .xlinkHref("#icon")
+      .xmlSpace("preserve")
+      .xmlnsXlink("http://www.w3.org/1999/xlink")
+      .addingAttribute("href", "#plain")
+
+    let liveParent = DOM.Element(id: 1)
+    var bridge = RecordingDOMMutator()
+    liveParent.appendChild(iconUse, using: &bridge)
+    XCTAssertEqual(
+      bridge.ops,
+      [
+        .createElementNS(id: 100, ns: "http://www.w3.org/2000/svg", tag: "use"),
+        .setAttributeNS(
+          id: 100,
+          ns: "http://www.w3.org/1999/xlink",
+          name: "xlink:href",
+          value: "#icon"
+        ),
+        .setAttributeNS(
+          id: 100,
+          ns: "http://www.w3.org/XML/1998/namespace",
+          name: "xml:space",
+          value: "preserve"
+        ),
+        .setAttributeNS(
+          id: 100,
+          ns: "http://www.w3.org/2000/xmlns/",
+          name: "xmlns:xlink",
+          value: "http://www.w3.org/1999/xlink"
+        ),
+        .setAttribute(id: 100, name: "href", value: "#plain"),
+        .appendChild(parent: 1, child: 100),
+      ]
+    )
+
+    // Subsequent live mutations on a foreign element route through setAttributeNS,
+    // while live HTML elements continue using null-namespace setAttribute.
+    bridge = RecordingDOMMutator()
+    DOM.Element.applyLiveAttribute(
+      elementID: 20,
+      namespaceURI: DOM.Namespace.svg.rawValue,
+      name: "xlink:href",
+      value: "#updated",
+      using: &bridge
+    )
+    DOM.Element.applyLiveAttribute(
+      elementID: 20,
+      namespaceURI: DOM.Namespace.svg.rawValue,
+      name: "xml:space",
+      value: "preserve",
+      using: &bridge
+    )
+    DOM.Element.applyLiveAttribute(
+      elementID: 20,
+      namespaceURI: DOM.Namespace.svg.rawValue,
+      name: "xmlns:xlink",
+      value: "http://www.w3.org/1999/xlink",
+      using: &bridge
+    )
+    DOM.Element.applyLiveAttribute(
+      elementID: 21,
+      namespaceURI: DOM.Namespace.html.rawValue,
+      name: "xlink:href",
+      value: "#html-attr",
+      using: &bridge
+    )
+    XCTAssertEqual(
+      bridge.ops,
+      [
+        .setAttributeNS(id: 20, ns: "http://www.w3.org/1999/xlink", name: "xlink:href", value: "#updated"),
+        .setAttributeNS(id: 20, ns: "http://www.w3.org/XML/1998/namespace", name: "xml:space", value: "preserve"),
+        .setAttributeNS(id: 20, ns: "http://www.w3.org/2000/xmlns/", name: "xmlns:xlink", value: "http://www.w3.org/1999/xlink"),
+        .setAttribute(id: 21, name: "xlink:href", value: "#html-attr"),
+      ]
+    )
+  }
+
+  // MARK: - Live Structured HTMLText Interpolation & Bounded Capacity Hints
+
+  func testInterpolatedHTMLTextReflectsLateMutationsAndPreContextAcrossAllTargets() throws {
+    let element = em("before")
+    let text = HTMLText(parts: [.node(element)])
+    _ = element.id("late")
+
+    XCTAssertEqual(text.render(), #"<em id="late">before</em>"#)
+    XCTAssertEqual(div { text }.render(), #"<div><em id="late">before</em></div>"#)
+
+    let liveParent = DOM.Element(id: 1)
+    var bridge = RecordingDOMMutator()
+    liveParent.appendChild(text, using: &bridge)
+    XCTAssertTrue(bridge.ops.contains(.setAttribute(id: 101, name: "id", value: "late")))
+
+    let xml = try svg {
+      foreignObject(htmlContent: {
+        div { text }
+      })
+    }.asXMLDocument().render()
+    XCTAssertTrue(xml.contains(#"<em id="late">before</em>"#), xml)
+
+    // Two-span fragment interpolated into HTMLText honors enclosing <pre> vs <div> spacing.
+    let frag = DOM.DocumentFragment([span("New"), span("York")])
+    let interpolatedFrag = HTMLText(parts: [.node(frag)])
+    XCTAssertEqual(div { interpolatedFrag }.render(), "<div><span>New</span> <span>York</span></div>")
+    XCTAssertEqual(pre { interpolatedFrag }.render(), "<pre><span>New</span><span>York</span></pre>")
+
+    bridge = RecordingDOMMutator()
+    liveParent.appendChild(pre { interpolatedFrag }, using: &bridge)
+    XCTAssertEqual(bridge.replayTextContent(from: 1), "NewYork")
+
+    bridge = RecordingDOMMutator()
+    liveParent.appendChild(div { interpolatedFrag }, using: &bridge)
+    XCTAssertEqual(bridge.replayTextContent(from: 1), "New York")
+  }
+
+  func testHTMLTextStringInterpolationClampsLargeCapacityHints() {
+    for count in [-5, 0, 8, 1_073_741_824, Int.max] {
+      var interp = HTMLText.StringInterpolation(literalCapacity: 16, interpolationCount: count)
+      interp.appendLiteral("a & b")
+      let text = HTMLText(stringInterpolation: interp)
+      XCTAssertEqual(text.render(), "a &amp; b")
+    }
+  }
+
+  // MARK: - Title & Textarea Text-Only Content Model
+
+  func testTitleEnforcesTextOnlyContentAndEscapesSpecialCharacters() {
+    XCTAssertEqual(title("A < B & C > D\rE").render(), "<title>A &lt; B &amp; C &gt; D&#13;E</title>")
+    XCTAssertEqual(title { "Page <1> & 2" }.render(), "<title>Page &lt;1&gt; &amp; 2</title>")
+    XCTAssertEqual(title().render(), "<title></title>")
+
+    // Element-valued and raw children cannot enter title or textarea serialization paths.
+    let rawTitle = DOM.Element(ns: .html, tag: "title", children: [em("Example"), DOM.Text("kept"), raw("<b>raw</b>")])
+    XCTAssertEqual(rawTitle.render(), "<title>kept</title>")
+
+    let typedTitle = title("before")
+    typedTitle.children = [em("Example")]
+    XCTAssertEqual(typedTitle.render(), "<title></title>")
+
+    _ = typedTitle { "after" }
+    XCTAssertEqual(typedTitle.render(), "<title>after</title>")
+
+    var bridge = RecordingDOMMutator()
+    typedTitle.appendChild(em("blocked"), using: &bridge)
+    typedTitle.insertBefore(em("blocked"), nil, using: &bridge)
+    XCTAssertEqual(typedTitle.render(), "<title>after</title>")
+  }
+
+  // MARK: - Foreign Duplicate Attribute Deduplication
+
+  func testForeignDuplicateAttributesKeepLastOccurrenceAcrossAllConsumers() throws {
+    let fromInit = DOM.Element(
+      ns: .svg,
+      tag: "rect",
+      attributes: [("x", "1"), ("viewBox", "0 0 10 10"), ("x", "2")]
+    )
+    XCTAssertEqual(fromInit.render(), #"<rect viewBox="0 0 10 10" x="2"></rect>"#)
+    XCTAssertEqual(fromInit.currentAttributeValue("x"), "2")
+
+    // Direct mutation keeps last value while preserving SVG casing and case-distinct names.
+    let mutated = rect()
+    mutated.attributes.append(("x", "1"))
+    mutated.attributes.append(("x", "2"))
+    mutated.attributes.append(("viewBox", "0 0 24 24"))
+    mutated.attributes.append(("viewbox", "lower"))
+    XCTAssertEqual(mutated.render(), #"<rect x="2" viewBox="0 0 24 24" viewbox="lower"></rect>"#)
+
+    let liveParent = DOM.Element(id: 1)
+    var bridge = RecordingDOMMutator()
+    liveParent.appendChild(fromInit, using: &bridge)
+    XCTAssertEqual(
+      bridge.ops,
+      [
+        .createElementNS(id: 100, ns: "http://www.w3.org/2000/svg", tag: "rect"),
+        .setAttribute(id: 100, name: "viewBox", value: "0 0 10 10"),
+        .setAttribute(id: 100, name: "x", value: "2"),
+        .appendChild(parent: 1, child: 100),
+      ]
+    )
+
+    let xml = try svg { fromInit }.asXMLDocument().render()
+    XCTAssertTrue(xml.contains(#"x="2""#), xml)
+    XCTAssertFalse(xml.contains(#"x="1""#), xml)
+  }
+
+  // MARK: - Virtual insertBefore Node Identity Matching
+
+  func testVirtualInsertBeforeMatchesLiveBackedNodesByNumericID() {
+    var bridge = RecordingDOMMutator()
+
+    // Virtual Element parent containing a live-backed child (id: 7).
+    let liveChildA = DOM.Element(id: 7)
+    let liveChildB = DOM.Element(id: 7)  // distinct Swift wrapper for same live DOM node
+    let differentLive = DOM.Element(id: 8)
+    let virtualParent = div { liveChildA }
+
+    let inserted = span("before")
+    virtualParent.insertBefore(inserted, liveChildB, using: &bridge)
+    XCTAssertEqual(virtualParent.children.count, 2)
+    XCTAssertTrue(virtualParent.children[0] === inserted)
+    XCTAssertTrue(virtualParent.children[1] === liveChildA)
+
+    let rejected = span("nope")
+    virtualParent.insertBefore(rejected, differentLive, using: &bridge)
+    XCTAssertEqual(virtualParent.children.count, 2)
+
+    // Virtual DocumentFragment parent uses identical ID matching for live-backed children.
+    let fragLiveA = DOM.Element(id: 12)
+    let fragLiveB = DOM.Element(id: 12)
+    let virtualFragment = DOM.DocumentFragment([fragLiveA])
+    let fragInserted = span("first")
+    virtualFragment.insertBefore(fragInserted, fragLiveB, using: &bridge)
+    XCTAssertEqual(virtualFragment.children.count, 2)
+    XCTAssertTrue(virtualFragment.children[0] === fragInserted)
+
+    virtualFragment.insertBefore(span("missing"), DOM.Element(id: 13), using: &bridge)
+    XCTAssertEqual(virtualFragment.children.count, 2)
+
+    // Genuinely virtual children (id < 0) still match strictly by Swift reference identity.
+    let v1 = span("v1")
+    let v2 = span("v2")
+    let virtualOnlyParent = div { v1 }
+    virtualOnlyParent.insertBefore(span("miss"), v2, using: &bridge)
+    XCTAssertEqual(virtualOnlyParent.children.count, 1)
+    let vHit = span("hit")
+    virtualOnlyParent.insertBefore(vHit, v1, using: &bridge)
+    XCTAssertEqual(virtualOnlyParent.children.count, 2)
+    XCTAssertTrue(virtualOnlyParent.children[0] === vHit)
   }
 }

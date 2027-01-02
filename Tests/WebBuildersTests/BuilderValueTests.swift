@@ -15,6 +15,84 @@ final class BuilderValueTests: XCTestCase {
     XCTAssertNil(CSS.PseudoElement(rawValue: "::highlight(  )"))
   }
 
+  func testPseudoElementHighlightRoundTripsEscapedIdentifiers() {
+    let names = [
+      "find-all",
+      "a,b",
+      "1 a)b",
+      "1",
+      "-2",
+      "-",
+      " ",
+      " a ",
+      "a<b",
+      "café",
+      "हिन्दी",
+      "a😀b",
+    ]
+    for name in names {
+      let value = CSS.PseudoElement.highlight(name)
+      let parsed = CSS.PseudoElement(rawValue: value.rawValue)
+      XCTAssertEqual(parsed, value, "Failed round-trip for \(name)")
+      XCTAssertEqual(parsed?.rawValue, value.rawValue, "Double-escaped \(name)")
+    }
+
+    // Hex escapes with CRLF and six-digit hex sequences decode cleanly without double-escaping.
+    XCTAssertEqual(CSS.PseudoElement(rawValue: "::highlight(\\31\r\nx)"), .highlight("1x"))
+    XCTAssertEqual(CSS.PseudoElement(rawValue: "::highlight(\\0000e9 x)"), .highlight("éx"))
+    XCTAssertNil(CSS.PseudoElement(rawValue: "::highlight(a) + ::highlight(b)"))
+    XCTAssertNil(CSS.PseudoElement(rawValue: "::highlight(a"))
+  }
+
+  func testPseudoClassRoundTripsSimpleAndFunctionalCases() {
+    let cases: [CSS.PseudoClass] = [
+      .root,
+      .hover,
+      .focusVisible,
+      .firstChild,
+      .readWrite,
+      .nthChild(2),
+      .nthChild("2n+1 of .item"),
+      .nthOfType(3),
+      .nthOfType("odd"),
+      .has("> .child"),
+      .has(":not(:is(.a, .b))"),
+      .not(".disabled"),
+      .not("[title=\"a)b\"]"),
+      .not(.hover),
+      .is(".a, :not(.b)"),
+      .is(.focusVisible),
+      .dir("ltr"),
+      .dir("rtl"),
+      .dir("rtl),x"),
+      .dir("1 rtl"),
+      .dir("café"),
+    ]
+    for pseudo in cases {
+      let parsed = CSS.PseudoClass(rawValue: pseudo.rawValue)
+      XCTAssertEqual(parsed, pseudo, "Failed round-trip for \(pseudo.rawValue)")
+      XCTAssertEqual(parsed?.rawValue, pseudo.rawValue, "Mismatch for \(pseudo.rawValue)")
+    }
+
+    for invalid in [
+      ":not()",
+      ":not(  )",
+      ":dir()",
+      ":dir(  )",
+      ":nth-child()",
+      ":nth-of-type()",
+      ":has()",
+      ":is()",
+      ":not(.a):hover",
+      ":is(.a)(.b)",
+      ":not(.a",
+      ":not([a)",
+      ":unknown",
+    ] {
+      XCTAssertNil(CSS.PseudoClass(rawValue: invalid), "Expected nil for \(invalid)")
+    }
+  }
+
   func testFontDisplayKeywordRoundTrips() {
     let keywords: [(FontDisplay, String)] = [
       (.auto, "auto"), (.block, "block"), (.swap, "swap"),

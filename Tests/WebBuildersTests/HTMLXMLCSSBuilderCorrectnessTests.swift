@@ -297,15 +297,52 @@ final class HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
       from { opacity(0) }
       to { opacity(1) }
     }
-    XCTAssertEqual(spacedRule.name, "\"fade in\"")
-    XCTAssertTrue(spacedRule.cssText.hasPrefix("@keyframes \"fade in\" {\n"), spacedRule.cssText)
+    XCTAssertEqual(spacedRule.name, "fade in")
+    XCTAssertEqual(spacedRule.keyframesName.value, "\"fade in\"")
+    let originalSpacedCSS = spacedRule.cssText
+    XCTAssertTrue(originalSpacedCSS.hasPrefix("@keyframes \"fade in\" {\n"), originalSpacedCSS)
+
+    // Self-assignment and repeated assignment preserve the semantic name and CSS serialization.
+    spacedRule.name = spacedRule.name
+    spacedRule.name = spacedRule.name
+    XCTAssertEqual(spacedRule.name, "fade in")
+    XCTAssertEqual(spacedRule.cssText, originalSpacedCSS)
+
+    let quotedRule = keyframes("say \"hi\"") {
+      from { opacity(0) }
+      to { opacity(1) }
+    }
+    let originalQuotedCSS = quotedRule.cssText
+    XCTAssertEqual(quotedRule.name, "say \"hi\"")
+    XCTAssertTrue(originalQuotedCSS.hasPrefix("@keyframes \"say \\\"hi\\\"\" {\n"), originalQuotedCSS)
+    quotedRule.name = quotedRule.name
+    quotedRule.name = "say \"hi\""
+    XCTAssertEqual(quotedRule.name, "say \"hi\"")
+    XCTAssertEqual(quotedRule.cssText, originalQuotedCSS)
+
+    for reserved in ["none", "initial", "inherit", "unset", "revert", "revert-layer"] {
+      let reservedRule = keyframes(reserved) {
+        from { opacity(0) }
+        to { opacity(1) }
+      }
+      let originalReservedCSS = reservedRule.cssText
+      XCTAssertEqual(reservedRule.name, reserved)
+      XCTAssertTrue(
+        originalReservedCSS.hasPrefix("@keyframes \"\(reserved)\" {\n"),
+        originalReservedCSS
+      )
+      reservedRule.name = reservedRule.name
+      reservedRule.name = reserved
+      XCTAssertEqual(reservedRule.name, reserved)
+      XCTAssertEqual(reservedRule.cssText, originalReservedCSS)
+    }
 
     let dynamicName = "fade in"
     let dynamicRule = keyframes(dynamicName) {
       from { opacity(0) }
       to { opacity(1) }
     }
-    XCTAssertEqual(dynamicRule.cssText, spacedRule.cssText)
+    XCTAssertEqual(dynamicRule.cssText, originalSpacedCSS)
 
     XCTAssertEqual(animation("fade in", s(1), .ease).value, "1s ease \"fade in\"")
     XCTAssertEqual(animationName("fade in").value, "\"fade in\"")
@@ -320,7 +357,11 @@ final class HTMLXMLCSSBuilderCorrectnessTests: XCTestCase {
       to { opacity(1) }
     }
     XCTAssertEqual(identRule.name, "fade-in")
-    XCTAssertTrue(identRule.cssText.hasPrefix("@keyframes fade-in {\n"), identRule.cssText)
+    let originalIdentCSS = identRule.cssText
+    XCTAssertTrue(originalIdentCSS.hasPrefix("@keyframes fade-in {\n"), originalIdentCSS)
+    identRule.name = identRule.name
+    XCTAssertEqual(identRule.name, "fade-in")
+    XCTAssertEqual(identRule.cssText, originalIdentCSS)
     XCTAssertEqual(animationName("fade-in").value, "fade-in")
   }
 

@@ -35,7 +35,8 @@ extension CSSOM {
     private struct EffectiveValue {
       let value: String
       let important: Bool
-      let fromDirectEntry: Bool
+      let isPendingSubstitution: Bool
+      let originID: Int
     }
 
     private var entries: [OrderedDeclaration] = []
@@ -228,29 +229,81 @@ extension CSSOM {
     private func rebuildEffectiveIndexIfNeeded() {
       guard effectiveDirty else { return }
       effectiveMap.removeAll(keepingCapacity: true)
-      for entry in entries {
+      for (originID, entry) in entries.enumerated() {
         let key = Array(entry.property.utf8)
-        if let expanded = Self.expandShorthand(entry.property, entry.value) {
-          for (longhand, lhValue) in expanded {
-            let lhKey = Array(longhand.utf8)
-            recordEffective(key: lhKey, value: lhValue, important: entry.isImportant, fromDirectEntry: false)
+        if let longhands = Self.shorthandLonghands(entry.property) {
+          let trimmed = CSSOM.trimASCIIWhitespace(entry.value)
+          if !stringIsEmpty(trimmed) && !Self.isCSSWideKeyword(trimmed)
+            && Self.containsVarReference(trimmed)
+          {
+            for longhand in longhands {
+              recordEffective(
+                key: Array(longhand.utf8),
+                value: "",
+                important: entry.isImportant,
+                isPendingSubstitution: true,
+                originID: originID
+              )
+            }
+            recordEffective(
+              key: key,
+              value: entry.value,
+              important: entry.isImportant,
+              isPendingSubstitution: true,
+              originID: originID
+            )
+            continue
           }
-          // Record the shorthand itself only when not already overridden with higher priority.
-          recordEffective(key: key, value: entry.value, important: entry.isImportant, fromDirectEntry: true)
-        } else {
-          recordEffective(key: key, value: entry.value, important: entry.isImportant, fromDirectEntry: true)
+          if let expanded = Self.expandShorthand(entry.property, entry.value) {
+            for (longhand, lhValue) in expanded {
+              recordEffective(
+                key: Array(longhand.utf8),
+                value: lhValue,
+                important: entry.isImportant,
+                isPendingSubstitution: false,
+                originID: originID
+              )
+            }
+            // Record the shorthand itself only when not already overridden with higher priority.
+            recordEffective(
+              key: key,
+              value: entry.value,
+              important: entry.isImportant,
+              isPendingSubstitution: false,
+              originID: originID
+            )
+            continue
+          }
         }
+        recordEffective(
+          key: key,
+          value: entry.value,
+          important: entry.isImportant,
+          isPendingSubstitution: false,
+          originID: originID
+        )
       }
       effectiveDirty = false
     }
 
-    private func recordEffective(key: [UInt8], value: String, important: Bool, fromDirectEntry: Bool) {
+    private func recordEffective(
+      key: [UInt8],
+      value: String,
+      important: Bool,
+      isPendingSubstitution: Bool,
+      originID: Int
+    ) {
       if let existing = effectiveMap[key] {
         if existing.important && !important {
           return
         }
       }
-      effectiveMap[key] = EffectiveValue(value: value, important: important, fromDirectEntry: fromDirectEntry)
+      effectiveMap[key] = EffectiveValue(
+        value: value,
+        important: important,
+        isPendingSubstitution: isPendingSubstitution,
+        originID: originID
+      )
     }
 
     private func resolveEffective(for property: String) -> (value: String, important: Bool)? {
@@ -276,7 +329,10 @@ extension CSSOM {
       var allPresent = true
 
       for lh in longhands {
-        guard let eff = effectiveMap[Array(lh.utf8)], !stringIsEmpty(eff.value) else {
+        guard let eff = effectiveMap[Array(lh.utf8)],
+          !eff.isPendingSubstitution,
+          !stringIsEmpty(eff.value)
+        else {
           allPresent = false
           break
         }
@@ -291,15 +347,25 @@ extension CSSOM {
       }
 
       if !allPresent {
-        // Return direct entry only when no longhand has conflicting importance
-        // or a concrete value override (e.g. a pending-substitution `var(...)`
-        // shorthand whose longhands were all cleared to empty strings).
+        // Return a pending-substitution direct shorthand only when every
+        // longhand still originates from that exact declaration with matching
+        // importance.
         if let direct = effectiveMap[Array(name.utf8)] {
-          for lh in longhands {
-            if let eff = effectiveMap[Array(lh.utf8)] {
-              if eff.important != direct.important || !stringIsEmpty(eff.value) {
+          if direct.isPendingSubstitution {
+            for lh in longhands {
+              guard let eff = effectiveMap[Array(lh.utf8)],
+                eff.isPendingSubstitution,
+                eff.originID == direct.originID,
+                eff.important == direct.important
+              else {
                 return nil
               }
+            }
+            return (direct.value, direct.important)
+          }
+          for lh in longhands {
+            if let _ = effectiveMap[Array(lh.utf8)] {
+              return nil
             }
           }
           return (direct.value, direct.important)
@@ -308,7 +374,9 @@ extension CSSOM {
       }
 
       let important = expectedImportant ?? false
-      if let direct = effectiveMap[Array(name.utf8)], direct.important == important,
+      if let direct = effectiveMap[Array(name.utf8)],
+        direct.important == important,
+        !direct.isPendingSubstitution,
         let expanded = Self.expandShorthand(name, direct.value),
         expanded.count == values.count
       {
@@ -567,6 +635,8 @@ extension CSSOM {
           "border-right-width", "border-right-style", "border-right-color",
           "border-bottom-width", "border-bottom-style", "border-bottom-color",
           "border-left-width", "border-left-style", "border-left-color",
+          "border-image-source", "border-image-slice", "border-image-width",
+          "border-image-outset", "border-image-repeat",
         ]
       }
       if stringEquals(name, "border-top") {
@@ -600,7 +670,16 @@ extension CSSOM {
     }
 
     private static func containsVarReference(_ value: String) -> Bool {
+      scanForVarReference(value, topLevelOnly: false)
+    }
+
+    private static func containsTopLevelVarReference(_ value: String) -> Bool {
+      scanForVarReference(value, topLevelOnly: true)
+    }
+
+    private static func scanForVarReference(_ value: String, topLevelOnly: Bool) -> Bool {
       let bytes = Array(value.utf8)
+      var depth = 0
       var quote: UInt8 = 0
       var inComment = false
       var i = 0
@@ -616,7 +695,20 @@ extension CSSOM {
           continue
         }
         if quote != 0 {
-          if b == 0x5C { i += 2; continue }
+          if b == 0x5C {
+            if i + 1 < bytes.count && bytes[i + 1] == 0x0D && i + 2 < bytes.count
+              && bytes[i + 2] == 0x0A
+            {
+              i += 3
+            } else if i + 1 < bytes.count
+              && (bytes[i + 1] == 0x0A || bytes[i + 1] == 0x0D || bytes[i + 1] == 0x0C)
+            {
+              i += 2
+            } else {
+              i = CSSOM.advanceCSSEscape(bytes, from: i)
+            }
+            continue
+          }
           if b == quote { quote = 0 }
           i += 1
           continue
@@ -626,9 +718,17 @@ extension CSSOM {
           i += 2
           continue
         }
-        if b == 0x5C { i += 2; continue }
-        if b == 0x22 || b == 0x27 { quote = b; i += 1; continue }
-        if i + 3 < bytes.count
+        if b == 0x5C {
+          i = CSSOM.advanceCSSEscape(bytes, from: i)
+          continue
+        }
+        if b == 0x22 || b == 0x27 {
+          quote = b
+          i += 1
+          continue
+        }
+        if (!topLevelOnly || depth == 0)
+          && i + 3 < bytes.count
           && (bytes[i] == 0x76 || bytes[i] == 0x56)  // v/V
           && (bytes[i + 1] == 0x61 || bytes[i + 1] == 0x41)  // a/A
           && (bytes[i + 2] == 0x72 || bytes[i + 2] == 0x52)  // r/R
@@ -638,9 +738,26 @@ extension CSSOM {
             return true
           }
         }
+        if b == 0x28 || b == 0x5B {
+          depth += 1
+        } else if (b == 0x29 || b == 0x5D) && depth > 0 {
+          depth -= 1
+        }
         i += 1
       }
       return false
+    }
+
+    private static func inspectTopLevelVarTokens(_ tokens: [String]) -> (count: Int, firstIndex: Int) {
+      var count = 0
+      var firstIndex = -1
+      for idx in 0..<tokens.count {
+        if containsTopLevelVarReference(tokens[idx]) {
+          if count == 0 { firstIndex = idx }
+          count += 1
+        }
+      }
+      return (count, firstIndex)
     }
 
     private static func isIdentLikeByte(_ b: UInt8) -> Bool {
@@ -758,8 +875,50 @@ extension CSSOM {
       return isNegative ? .negative : .positive
     }
 
-    private static func parseLineShorthand(_ tokens: [String]) -> (width: String, style: String, color: String)? {
+    private static func parseLineShorthand(
+      _ tokens: [String],
+      allowSingleVariable: Bool = false
+    ) -> (width: String, style: String, color: String)? {
       guard !tokens.isEmpty && tokens.count <= 3 else { return nil }
+      let varInfo = inspectTopLevelVarTokens(tokens)
+      if varInfo.count > 0 {
+        guard allowSingleVariable && varInfo.count == 1 && tokens.count == 3 else { return nil }
+        var width = "medium"
+        var style = "none"
+        var color = "currentcolor"
+        var sawWidth = false
+        var sawStyle = false
+        var sawColor = false
+        for idx in 0..<tokens.count {
+          if idx == varInfo.firstIndex { continue }
+          let token = tokens[idx]
+          if isLineStyleKeyword(token) {
+            guard !sawStyle else { return nil }
+            style = token
+            sawStyle = true
+          } else if isLineWidthToken(token) {
+            guard !sawWidth else { return nil }
+            width = token
+            sawWidth = true
+          } else {
+            guard !sawColor else { return nil }
+            color = token
+            sawColor = true
+          }
+        }
+        let varToken = tokens[varInfo.firstIndex]
+        if !sawWidth {
+          width = varToken
+        } else if !sawStyle {
+          style = varToken
+        } else if !sawColor {
+          color = varToken
+        } else {
+          return nil
+        }
+        return (width, style, color)
+      }
+
       var width = "medium"
       var style = "none"
       var color = "currentcolor"
@@ -804,6 +963,10 @@ extension CSSOM {
         || stringEquals(property, "border-width") || stringEquals(property, "border-style")
         || stringEquals(property, "border-color") || stringEquals(property, "inset")
       {
+        let varInfo = inspectTopLevelVarTokens(tokens)
+        if varInfo.count > 0 && !(preserveVariables && varInfo.count == 1 && tokens.count == 4) {
+          return nil
+        }
         guard let expanded = expandFourSide(tokens) else { return nil }
         return Array(zip(longhands, expanded))
       }
@@ -812,6 +975,10 @@ extension CSSOM {
         || stringEquals(property, "padding-block") || stringEquals(property, "padding-inline")
         || stringEquals(property, "gap") || stringEquals(property, "overflow")
       {
+        let varInfo = inspectTopLevelVarTokens(tokens)
+        if varInfo.count > 0 && !(preserveVariables && varInfo.count == 1 && tokens.count == 2) {
+          return nil
+        }
         guard let expanded = expandTwoSide(tokens) else { return nil }
         return Array(zip(longhands, expanded))
       }
@@ -827,6 +994,18 @@ extension CSSOM {
         if let slash = slashIndex {
           let horizTokens = Array(tokens[0..<slash])
           let vertTokens = Array(tokens[(slash + 1)..<tokens.count])
+          let horizVar = inspectTopLevelVarTokens(horizTokens)
+          if horizVar.count > 0
+            && !(preserveVariables && horizVar.count == 1 && horizTokens.count == 4)
+          {
+            return nil
+          }
+          let vertVar = inspectTopLevelVarTokens(vertTokens)
+          if vertVar.count > 0
+            && !(preserveVariables && vertVar.count == 1 && vertTokens.count == 4)
+          {
+            return nil
+          }
           guard let h = expandFourSide(horizTokens), let v = expandFourSide(vertTokens) else {
             return nil
           }
@@ -838,13 +1017,18 @@ extension CSSOM {
           }
           return out
         } else {
+          // Without an explicit `/`, any top-level `var()` can expand to
+          // multiple lengths or introduce a `/` separating vertical radii.
+          if inspectTopLevelVarTokens(tokens).count > 0 { return nil }
           guard let expanded = expandFourSide(tokens) else { return nil }
           return Array(zip(longhands, expanded))
         }
       }
 
       if stringEquals(property, "border") {
-        guard let parsed = parseLineShorthand(tokens) else { return nil }
+        guard let parsed = parseLineShorthand(tokens, allowSingleVariable: preserveVariables) else {
+          return nil
+        }
         return [
           ("border-top-width", parsed.width),
           ("border-top-style", parsed.style),
@@ -858,6 +1042,11 @@ extension CSSOM {
           ("border-left-width", parsed.width),
           ("border-left-style", parsed.style),
           ("border-left-color", parsed.color),
+          ("border-image-source", "none"),
+          ("border-image-slice", "100%"),
+          ("border-image-width", "1"),
+          ("border-image-outset", "0"),
+          ("border-image-repeat", "stretch"),
         ]
       }
 
@@ -865,11 +1054,52 @@ extension CSSOM {
         || stringEquals(property, "border-bottom") || stringEquals(property, "border-left")
         || stringEquals(property, "outline")
       {
-        guard let parsed = parseLineShorthand(tokens) else { return nil }
+        guard let parsed = parseLineShorthand(tokens, allowSingleVariable: preserveVariables) else {
+          return nil
+        }
         return [(longhands[0], parsed.width), (longhands[1], parsed.style), (longhands[2], parsed.color)]
       }
 
       if stringEquals(property, "flex") {
+        let varInfo = inspectTopLevelVarTokens(tokens)
+        if varInfo.count > 0 {
+          guard preserveVariables && varInfo.count == 1 && tokens.count == 3 else { return nil }
+          switch varInfo.firstIndex {
+          case 0:
+            let n1 = parseCSSNumberToken(tokens[1])
+            let n2 = parseCSSNumberToken(tokens[2])
+            switch (n1, n2) {
+            case (.some(.zero), .some(.positive)), (.some(.positive), .some(.positive)):
+              return [("flex-grow", tokens[1]), ("flex-shrink", tokens[2]), ("flex-basis", tokens[0])]
+            default:
+              return nil
+            }
+          case 1:
+            let n0 = parseCSSNumberToken(tokens[0])
+            let n2 = parseCSSNumberToken(tokens[2])
+            switch (n0, n2) {
+            case (.some(.negative), _), (_, .some(.negative)):
+              return nil
+            case (.some(_), .none), (.some(.positive), .some(.zero)):
+              return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", tokens[2])]
+            case (.none, .some(_)):
+              return [("flex-grow", tokens[1]), ("flex-shrink", tokens[2]), ("flex-basis", tokens[0])]
+            default:
+              return nil
+            }
+          case 2:
+            let n0 = parseCSSNumberToken(tokens[0])
+            let n1 = parseCSSNumberToken(tokens[1])
+            switch (n0, n1) {
+            case (.some(.positive), .some(.zero)), (.some(.positive), .some(.positive)):
+              return [("flex-grow", tokens[0]), ("flex-shrink", tokens[1]), ("flex-basis", tokens[2])]
+            default:
+              return nil
+            }
+          default:
+            return nil
+          }
+        }
         if tokens.count == 1 {
           let lower = CSSOM.asciiLowercased(tokens[0])
           if stringEquals(lower, "none") {
@@ -1008,7 +1238,7 @@ extension CSSOM {
         return "\(v[0]) \(v[1]) \(v[2])"
       }
 
-      if stringEquals(name, "border") && v.count == 12 {
+      if stringEquals(name, "border") && v.count == 17 {
         for side in 1..<4 {
           let base = side * 3
           if !stringEquals(v[0], v[base]) || !stringEquals(v[1], v[base + 1])
@@ -1017,6 +1247,15 @@ extension CSSOM {
             return nil
           }
         }
+        guard
+          stringEquals(CSSOM.asciiLowercased(v[12]), "none"),
+          stringEquals(v[13], "100%"),
+          stringEquals(v[14], "1"),
+          stringEquals(v[15], "0"),
+          stringEquals(CSSOM.asciiLowercased(v[16]), "stretch")
+        else {
+          return nil
+        }
         return "\(v[0]) \(v[1]) \(v[2])"
       }
 
@@ -1024,7 +1263,8 @@ extension CSSOM {
     }
 
     /// Splits a CSS property value into top-level whitespace-delimited tokens,
-    /// preserving comments, quoted strings, backslash escapes, and balanced
+    /// preserving comments, quoted strings, backslash escapes (including hex
+    /// escapes and their optional terminating whitespace), and balanced
     /// `(...)`/`[...]` groups. Separates top-level `/` into its own token.
     private static func splitCSSValueTokens(_ raw: String) -> [String] {
       let bytes = Array(raw.utf8)
@@ -1054,12 +1294,28 @@ extension CSSOM {
           continue
         }
         if quote != 0 {
-          current.append(b)
-          if b == 0x5C && i + 1 < bytes.count {
-            current.append(bytes[i + 1])
-            i += 2
+          if b == 0x5C {
+            if i + 1 < bytes.count && bytes[i + 1] == 0x0D && i + 2 < bytes.count
+              && bytes[i + 2] == 0x0A
+            {
+              current.append(0x5C)
+              current.append(0x0D)
+              current.append(0x0A)
+              i += 3
+            } else if i + 1 < bytes.count
+              && (bytes[i + 1] == 0x0A || bytes[i + 1] == 0x0D || bytes[i + 1] == 0x0C)
+            {
+              current.append(0x5C)
+              current.append(bytes[i + 1])
+              i += 2
+            } else {
+              let next = CSSOM.advanceCSSEscape(bytes, from: i)
+              current.append(contentsOf: bytes[i..<next])
+              i = next
+            }
             continue
           }
+          current.append(b)
           if b == quote { quote = 0 }
           i += 1
           continue
@@ -1071,13 +1327,9 @@ extension CSSOM {
           continue
         }
         if b == 0x5C {
-          current.append(b)
-          if i + 1 < bytes.count {
-            current.append(bytes[i + 1])
-            i += 2
-          } else {
-            i += 1
-          }
+          let next = CSSOM.advanceCSSEscape(bytes, from: i)
+          current.append(contentsOf: bytes[i..<next])
+          i = next
           continue
         }
         if b == 0x22 || b == 0x27 {

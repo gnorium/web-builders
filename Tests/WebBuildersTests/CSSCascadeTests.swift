@@ -91,10 +91,12 @@ final class CSSCascadeTests: XCTestCase {
     XCTAssertEqual(style.getPropertyValue("border-top-width"), "2px")
     XCTAssertEqual(style.getPropertyPriority("border-top-style"), "important")
     XCTAssertEqual(style.getPropertyValue("border-left-style"), "solid")
-    XCTAssertEqual(style.length, 10)
+    XCTAssertEqual(style.getPropertyValue("border-image-source"), "none")
+    XCTAssertEqual(style.length, 15)
     _ = style.removeProperty("border-top")
-    XCTAssertEqual(style.length, 6)
+    XCTAssertEqual(style.length, 11)
     XCTAssertEqual(style.getPropertyValue("border-top-width"), "")
+    XCTAssertEqual(style.getPropertyValue("border-image-source"), "none")
   }
 
   func testLonghandRemovalPreservesSiblingsDuplicatesPriorityAndSlots() {
@@ -373,5 +375,333 @@ final class CSSCascadeTests: XCTestCase {
     // Full shorthand removal still succeeds without needing expansion.
     _ = try invalidFlex.removePropertyChecked("flex")
     XCTAssertEqual(invalidFlex.cssText, "color: red;")
+  }
+
+  func testClasslessSelfSelectorsRejectDescendantAmpersands() {
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& /* note */ &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("&/* note */ &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& /* note */&"))
+    XCTAssertTrue(CSSOM.isBareSelfSelector(" /* note */ & "))
+    XCTAssertTrue(CSSOM.isBareSelfSelector("&&"))
+    XCTAssertTrue(CSSOM.isBareSelfSelector("&/**/&"))
+
+    let descendantSelf = selector("& &") { color("blue") }
+    let commentedDescendantSelf = selector("& /* note */ &") { color("purple") }
+    let commentedSelf = selector(" /* note */ & ") { color("red") }
+    let adjacentSelf = selector("&&") { color("green") }
+
+    var classlessResult: (inlineStyle: String, didAppendGlobalStyles: Bool) = ("", false)
+    let classlessCollector = HTMLGlobalStyle.collecting {
+      classlessResult = processStyleBlock(
+        cssItems: [descendantSelf, commentedDescendantSelf, commentedSelf, adjacentSelf],
+        prefix: true,
+        className: "",
+        existingStyle: nil
+      )
+    }
+    XCTAssertEqual(classlessResult.inlineStyle, "color: red; color: green;")
+    XCTAssertFalse(classlessResult.didAppendGlobalStyles)
+    XCTAssertEqual(classlessCollector.getAndReset(), "")
+
+    let scopedCollector = HTMLGlobalStyle.collecting {
+      let scopedResult = processStyleBlock(
+        cssItems: [descendantSelf],
+        prefix: true,
+        className: "card",
+        existingStyle: nil
+      )
+      XCTAssertEqual(scopedResult.inlineStyle, "")
+      XCTAssertTrue(scopedResult.didAppendGlobalStyles)
+    }
+    XCTAssertEqual(scopedCollector.getAndReset(), ".card .card {\n  color: blue;\n}\n")
+  }
+
+  func testNestedRuleSlotReconciliationHandlesThresholdAndLargeDisjointArrays() {
+    // Exercise both sides of the 65,536-cell DP threshold on CSSStyleRule and CSSStyleDeclaration.
+    let anchor = selector("&.anchor") { color("navy") }
+    let oldFiller = selector("&.old") { color("red") }
+    let newFiller = selector("&.new") { color("blue") }
+
+    for (oldMid, newMid) in [(256, 256), (256, 257), (257, 256)] {
+      let oldAnchorIndex = oldMid / 2
+      let decl = CSSOM.CSSStyleDeclaration()
+      decl.appendProperty("color", "black")
+      for idx in 0..<oldMid {
+        decl.appendNestedRule(idx == oldAnchorIndex ? anchor : oldFiller)
+      }
+      decl.appendProperty("color", "green")
+
+      let rule = CSSOM.CSSStyleRule(".box", style: decl)
+      let ruleAnchor = rule.nestedRules[oldAnchorIndex]
+      let newAnchorIndex = newMid / 2
+      var ruleReplacement = Array(repeating: newFiller as CSSOM.CSSRule, count: newMid)
+      ruleReplacement[newAnchorIndex] = ruleAnchor
+      rule.nestedRules = ruleReplacement
+      XCTAssertEqual(rule.nestedRules.count, newMid)
+      XCTAssertTrue(rule.nestedRules[newAnchorIndex] === ruleAnchor)
+      let ruleAnchorItemIndex = rule.orderedItems.firstIndex {
+        if case .nestedRule(let r) = $0 { return r === ruleAnchor }
+        return false
+      }
+      let ruleTrailingDeclIndex = rule.orderedItems.lastIndex {
+        if case .declaration(let prop, let val, _) = $0 {
+          return prop == "color" && val == "green"
+        }
+        return false
+      }
+      XCTAssertNotNil(ruleAnchorItemIndex)
+      XCTAssertNotNil(ruleTrailingDeclIndex)
+      if let anchorPos = ruleAnchorItemIndex, let trailingPos = ruleTrailingDeclIndex {
+        XCTAssertLessThan(anchorPos, trailingPos)
+      }
+      if newMid <= oldMid {
+        XCTAssertEqual(ruleTrailingDeclIndex, rule.orderedItems.count - 1)
+      } else {
+        // Extra new rules beyond the old slot count land after the trailing declaration.
+        XCTAssertEqual(ruleTrailingDeclIndex, rule.orderedItems.count - 1 - (newMid - oldMid))
+      }
+
+      var declReplacement = Array(repeating: newFiller as CSSOM.CSSRule, count: newMid)
+      declReplacement[newAnchorIndex] = anchor
+      decl.nestedRules = declReplacement
+      XCTAssertEqual(decl.nestedRules.count, newMid)
+      XCTAssertTrue(decl.nestedRules[newAnchorIndex] === anchor)
+      let declAnchorItemIndex = decl.items.firstIndex {
+        if case .nestedRule(let r) = $0 { return r === anchor }
+        return false
+      }
+      let declTrailingDeclIndex = decl.items.lastIndex {
+        if case .declaration(let prop, let val, _) = $0 {
+          return prop == "color" && val == "green"
+        }
+        return false
+      }
+      XCTAssertNotNil(declAnchorItemIndex)
+      XCTAssertNotNil(declTrailingDeclIndex)
+      if let anchorPos = declAnchorItemIndex, let trailingPos = declTrailingDeclIndex {
+        XCTAssertLessThan(anchorPos, trailingPos)
+      }
+      if newMid <= oldMid {
+        XCTAssertEqual(declTrailingDeclIndex, decl.items.count - 1)
+      } else {
+        XCTAssertEqual(declTrailingDeclIndex, decl.items.count - 1 - (newMid - oldMid))
+      }
+    }
+
+    // Disjoint 46,341-element replacement exceeds Int32.max if multiplied naively (46,341^2 = 2,147,488,281).
+    let hugeCount = 46_341
+    let repeatedOld: [CSSOM.CSSRule] = Array(repeating: oldFiller, count: hugeCount)
+    let repeatedNew: [CSSOM.CSSRule] = Array(repeating: newFiller, count: hugeCount)
+
+    let hugeDecl = CSSOM.CSSStyleDeclaration()
+    hugeDecl.appendProperty("color", "black")
+    for r in repeatedOld {
+      hugeDecl.appendNestedRule(r)
+    }
+    hugeDecl.appendProperty("color", "green")
+
+    let hugeRule = CSSOM.CSSStyleRule(".huge", style: hugeDecl)
+    hugeRule.nestedRules = repeatedNew
+    XCTAssertEqual(hugeRule.nestedRules.count, hugeCount)
+    XCTAssertTrue(hugeRule.nestedRules.first === newFiller)
+    XCTAssertTrue(hugeRule.nestedRules.last === newFiller)
+    if case .declaration(let prop, let val, _) = hugeRule.orderedItems.last {
+      XCTAssertEqual(prop, "color")
+      XCTAssertEqual(val, "green")
+    } else {
+      XCTFail("Expected in-place large replacement to preserve trailing declaration slot")
+    }
+
+    hugeDecl.nestedRules = repeatedNew
+    XCTAssertEqual(hugeDecl.nestedRules.count, hugeCount)
+    XCTAssertTrue(hugeDecl.nestedRules.first === newFiller)
+    XCTAssertTrue(hugeDecl.nestedRules.last === newFiller)
+    if case .declaration(let prop, let val, _) = hugeDecl.items.last {
+      XCTAssertEqual(prop, "color")
+      XCTAssertEqual(val, "green")
+    } else {
+      XCTFail("Expected declaration large replacement to preserve trailing declaration slot")
+    }
+  }
+
+  func testPartialShorthandRemovalRejectsAmbiguousVariableShorthandsAtomically() throws {
+    let cases: [(shorthand: String, value: String, removed: String)] = [
+      ("margin", "var(--m)", "margin-left"),
+      ("margin", "var(--v) 10px", "margin-left"),
+      ("margin", "1px var(--mid) 3px", "margin-bottom"),
+      ("padding", "var(--p)", "padding-top"),
+      ("border-radius", "var(--r)", "border-top-left-radius"),
+      ("border-radius", "var(--a) 8px", "border-top-left-radius"),
+      ("border-radius", "var(--h) / 8px", "border-top-left-radius"),
+      ("gap", "var(--g)", "column-gap"),
+      ("gap", "var(--r) var(--c)", "column-gap"),
+      ("border", "var(--b)", "border-left-color"),
+      ("border", "1px var(--rest)", "border-left-color"),
+      ("flex", "var(--f)", "flex-basis"),
+      ("flex", "1 var(--rest)", "flex-basis"),
+    ]
+
+    for testCase in cases {
+      let decl = CSSOM.CSSStyleDeclaration()
+      decl.appendProperty("color", "red")
+      decl.appendProperty(testCase.shorthand, testCase.value)
+      decl.appendNestedRule(selector("&:hover") { color("blue") })
+      decl.appendProperty("opacity", "0.5")
+      let rule = CSSOM.CSSStyleRule(".box", style: decl)
+      let originalCSS = rule.cssText
+      let originalDeclText = decl.cssText
+
+      XCTAssertThrowsError(try decl.removePropertyChecked(testCase.removed)) { error in
+        XCTAssertEqual(
+          error as? CSSOMPropertyMutationError,
+          .unexpandableShorthand(
+            shorthand: testCase.shorthand,
+            value: testCase.value,
+            removedProperty: testCase.removed
+          )
+        )
+      }
+      XCTAssertEqual(decl.cssText, originalDeclText)
+      XCTAssertEqual(CSSOM.CSSStyleRule(".box", style: decl).cssText, originalCSS)
+
+      XCTAssertEqual(decl.removeProperty(testCase.removed), "")
+      XCTAssertEqual(decl.cssText, originalDeclText)
+
+      // Full shorthand removal succeeds without expanding.
+      _ = try decl.removePropertyChecked(testCase.shorthand)
+      XCTAssertEqual(decl.cssText, "color: red; opacity: 0.5;")
+      XCTAssertEqual(decl.nestedRules.count, 1)
+    }
+
+    // Independently resolvable full-arity single-variable and calc(var()) shorthands still expand.
+    let fourSide = CSSOM.CSSStyleDeclaration()
+    fourSide.appendProperty("margin", "var(--t) 2px 3px 4px")
+    XCTAssertEqual(try fourSide.removePropertyChecked("margin-left"), "")
+    XCTAssertEqual(fourSide.cssText, "margin-top: var(--t); margin-right: 2px; margin-bottom: 3px;")
+
+    let lineVar = CSSOM.CSSStyleDeclaration()
+    lineVar.appendProperty("border-top", "1px solid var(--accent)")
+    _ = try lineVar.removePropertyChecked("border-top-width")
+    XCTAssertEqual(lineVar.cssText, "border-top-style: solid; border-top-color: var(--accent);")
+
+    let calcVar = CSSOM.CSSStyleDeclaration()
+    calcVar.appendProperty("margin", "calc(var(--step) * 2)")
+    _ = try calcVar.removePropertyChecked("margin-left")
+    XCTAssertEqual(
+      calcVar.cssText,
+      "margin-top: calc(var(--step) * 2); margin-right: calc(var(--step) * 2); margin-bottom: calc(var(--step) * 2);"
+    )
+  }
+
+  func testPendingShorthandTracksOriginatingDeclarationProvenance() {
+    let mixedBorder = CSSOM.CSSStyleDeclaration()
+    mixedBorder.appendProperty("border", "var(--base)")
+    mixedBorder.appendProperty("border-color", "var(--accent)")
+    XCTAssertEqual(mixedBorder.getPropertyValue("border"), "")
+    XCTAssertEqual(mixedBorder.getPropertyValue("border-color"), "var(--accent)")
+    XCTAssertEqual(mixedBorder.getPropertyValue("border-top"), "")
+
+    let mixedSide = CSSOM.CSSStyleDeclaration()
+    mixedSide.appendProperty("border", "var(--base)")
+    mixedSide.appendProperty("border-top", "var(--top)")
+    XCTAssertEqual(mixedSide.getPropertyValue("border"), "")
+    XCTAssertEqual(mixedSide.getPropertyValue("border-top"), "var(--top)")
+    XCTAssertEqual(mixedSide.getPropertyValue("border-bottom"), "")
+
+    mixedSide.appendProperty("border-color", "var(--accent)")
+    XCTAssertEqual(mixedSide.getPropertyValue("border"), "")
+    XCTAssertEqual(mixedSide.getPropertyValue("border-top"), "")
+    XCTAssertEqual(mixedSide.getPropertyValue("border-color"), "var(--accent)")
+
+    // Priority rules preserve provenance across normal and !important pending shorthands.
+    let importantColorFirst = CSSOM.CSSStyleDeclaration()
+    importantColorFirst.appendProperty("border-color", "var(--accent)", "important")
+    importantColorFirst.appendProperty("border", "var(--base)")
+    XCTAssertEqual(importantColorFirst.getPropertyValue("border"), "")
+    XCTAssertEqual(importantColorFirst.getPropertyPriority("border"), "")
+    XCTAssertEqual(importantColorFirst.getPropertyValue("border-color"), "var(--accent)")
+    XCTAssertEqual(importantColorFirst.getPropertyPriority("border-color"), "important")
+
+    let importantBorderOverrides = CSSOM.CSSStyleDeclaration()
+    importantBorderOverrides.appendProperty("border-color", "var(--accent)", "important")
+    importantBorderOverrides.appendProperty("border", "var(--base)", "important")
+    XCTAssertEqual(importantBorderOverrides.getPropertyValue("border"), "var(--base)")
+    XCTAssertEqual(importantBorderOverrides.getPropertyPriority("border"), "important")
+    XCTAssertEqual(importantBorderOverrides.getPropertyValue("border-color"), "")
+    XCTAssertEqual(importantBorderOverrides.getPropertyPriority("border-color"), "")
+  }
+
+  func testBorderShorthandResetsBorderImageLonghandsAcrossExpansionAndReconstruction() {
+    let decl = CSSOM.CSSStyleDeclaration()
+    decl.appendProperty("border-image-source", "url(frame.png)")
+    decl.appendProperty("border", "1px solid red")
+    XCTAssertEqual(decl.getPropertyValue("border-image-source"), "none")
+    XCTAssertEqual(decl.getPropertyValue("border-image-slice"), "100%")
+    XCTAssertEqual(decl.getPropertyValue("border-image-width"), "1")
+    XCTAssertEqual(decl.getPropertyValue("border-image-outset"), "0")
+    XCTAssertEqual(decl.getPropertyValue("border-image-repeat"), "stretch")
+    XCTAssertEqual(decl.getPropertyValue("border"), "1px solid red")
+
+    // Partial removal expands border while preserving its reset-only border-image declarations.
+    XCTAssertEqual(decl.removeProperty("border-left-color"), "red")
+    XCTAssertEqual(decl.getPropertyValue("border-image-source"), "none")
+    XCTAssertEqual(decl.getPropertyValue("border"), "")
+
+    // Overriding border-image-source prevents border shorthand reconstruction until reset to initial.
+    let overrideDecl = CSSOM.CSSStyleDeclaration()
+    overrideDecl.appendProperty("border", "1px solid red")
+    overrideDecl.appendProperty("border-image-source", "url(frame.png)")
+    XCTAssertEqual(overrideDecl.getPropertyValue("border"), "")
+    overrideDecl.appendProperty("border-image-source", "none")
+    XCTAssertEqual(overrideDecl.getPropertyValue("border"), "1px solid red")
+
+    // An !important border-image-source resists normal border but yields to !important border.
+    let normalBorder = CSSOM.CSSStyleDeclaration()
+    normalBorder.appendProperty("border-image-source", "url(frame.png)", "important")
+    normalBorder.appendProperty("border", "1px solid red")
+    XCTAssertEqual(normalBorder.getPropertyValue("border-image-source"), "url(frame.png)")
+    XCTAssertEqual(normalBorder.getPropertyPriority("border-image-source"), "important")
+    XCTAssertEqual(normalBorder.getPropertyValue("border"), "")
+
+    let importantBorder = CSSOM.CSSStyleDeclaration()
+    importantBorder.appendProperty("border-image-source", "url(frame.png)", "important")
+    importantBorder.appendProperty("border", "1px solid red", "important")
+    XCTAssertEqual(importantBorder.getPropertyValue("border-image-source"), "none")
+    XCTAssertEqual(importantBorder.getPropertyPriority("border-image-source"), "important")
+    XCTAssertEqual(importantBorder.getPropertyValue("border"), "1px solid red")
+    XCTAssertEqual(importantBorder.getPropertyPriority("border"), "important")
+    _ = importantBorder.removeProperty("border-left-color")
+    XCTAssertEqual(importantBorder.getPropertyValue("border-image-source"), "none")
+    XCTAssertEqual(importantBorder.getPropertyPriority("border-image-source"), "important")
+  }
+
+  func testShorthandTokenizationPreservesHexadecimalEscapes() {
+    let spaceTerminated = CSSOM.CSSStyleDeclaration()
+    spaceTerminated.appendProperty("margin", "1\\70 x 2px")
+    XCTAssertEqual(spaceTerminated.getPropertyValue("margin-top"), "1\\70 x")
+    XCTAssertEqual(spaceTerminated.getPropertyValue("margin-right"), "2px")
+    XCTAssertEqual(spaceTerminated.getPropertyValue("margin-bottom"), "1\\70 x")
+    XCTAssertEqual(spaceTerminated.getPropertyValue("margin-left"), "2px")
+    XCTAssertEqual(spaceTerminated.removeProperty("margin-left"), "2px")
+    XCTAssertEqual(
+      spaceTerminated.cssText,
+      "margin-top: 1\\70 x; margin-right: 2px; margin-bottom: 1\\70 x;"
+    )
+
+    let crlfTerminated = CSSOM.CSSStyleDeclaration()
+    crlfTerminated.appendProperty("margin", "1\\70\r\nx 2px")
+    XCTAssertEqual(crlfTerminated.getPropertyValue("margin-top"), "1\\70\r\nx")
+    XCTAssertEqual(crlfTerminated.getPropertyValue("margin-right"), "2px")
+    XCTAssertEqual(crlfTerminated.removeProperty("margin-right"), "2px")
+    XCTAssertEqual(
+      crlfTerminated.cssText,
+      "margin-top: 1\\70\r\nx; margin-bottom: 1\\70\r\nx; margin-left: 2px;"
+    )
+
+    let sixDigitHex = CSSOM.CSSStyleDeclaration()
+    sixDigitHex.appendProperty("margin", "1\\000070x 2px")
+    XCTAssertEqual(sixDigitHex.getPropertyValue("margin-top"), "1\\000070x")
+    XCTAssertEqual(sixDigitHex.getPropertyValue("margin-right"), "2px")
   }
 }

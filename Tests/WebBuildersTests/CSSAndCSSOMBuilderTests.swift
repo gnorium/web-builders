@@ -46,6 +46,9 @@ final class CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertTrue(CSSOM.isBareSelfSelector("  &  "))
     XCTAssertTrue(CSSOM.isBareSelfSelector("& /* self */"))
     XCTAssertTrue(CSSOM.isBareSelfSelector("/* self */ &"))
+    XCTAssertTrue(CSSOM.isBareSelfSelector(" /* note */ & "))
+    XCTAssertTrue(CSSOM.isBareSelfSelector("&&"))
+    XCTAssertTrue(CSSOM.isBareSelfSelector("&/**/&"))
 
     XCTAssertFalse(CSSOM.isBareSelfSelector(""))
     XCTAssertFalse(CSSOM.isBareSelfSelector(".card"))
@@ -53,6 +56,10 @@ final class CSSAndCSSOMBuilderTests: XCTestCase {
     XCTAssertFalse(CSSOM.isBareSelfSelector("&[data-open]"))
     XCTAssertFalse(CSSOM.isBareSelfSelector("/* & */"))
     XCTAssertFalse(CSSOM.isBareSelfSelector("\\&"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& /* note */ &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("&/* note */ &"))
+    XCTAssertFalse(CSSOM.isBareSelfSelector("& /* note */&"))
   }
 
   // MARK: - Ordered nested declarations & rules
@@ -408,5 +415,87 @@ final class CSSAndCSSOMBuilderTests: XCTestCase {
 
     let rendered = CSSBuilder.render { rules }
     XCTAssertEqual(rendered, css)
+  }
+
+  // MARK: - Grouping-rule indentation preserves continued CSS strings
+
+  func testMediaAndContainerIndentationPreservesContinuedCSSStrings() {
+    let lfDecl = CSSOM.CSSStyleDeclaration()
+    lfDecl.appendProperty("content", "\"A\\\nB\"")
+    let lfRule = CSSOM.CSSStyleRule(".box", style: lfDecl)
+
+    let mediaLF = CSSOM.CSSMediaRule("screen", rules: [lfRule])
+    XCTAssertEqual(
+      mediaLF.cssText,
+      "@media screen {\n  .box {\n    content: \"A\\\nB\";\n  }\n}"
+    )
+
+    let crlfDecl = CSSOM.CSSStyleDeclaration()
+    crlfDecl.appendProperty("content", "\"A\\\r\nB\"")
+    let crlfRule = CSSOM.CSSStyleRule(".box", style: crlfDecl)
+
+    let containerCRLF = CSSOM.CSSContainerRule("(min-width: 40rem)", rules: [crlfRule])
+    XCTAssertEqual(
+      containerCRLF.cssText,
+      "@container (min-width: 40rem) {\n  .box {\n    content: \"A\\\r\nB\";\n  }\n}"
+    )
+
+    let singleQuotedDecl = CSSOM.CSSStyleDeclaration()
+    singleQuotedDecl.appendProperty("content", "'A\\\nB\\\r\nC'")
+    let singleQuotedRule = CSSOM.CSSStyleRule(".box", style: singleQuotedDecl)
+
+    let nestedContainerInMedia = CSSOM.CSSMediaRule(
+      "screen",
+      rules: [
+        CSSOM.CSSContainerRule("(min-width: 40rem)", rules: [lfRule, crlfRule, singleQuotedRule])
+      ]
+    )
+    XCTAssertEqual(
+      nestedContainerInMedia.cssText,
+      "@media screen {\n  @container (min-width: 40rem) {\n    .box {\n      content: \"A\\\nB\";\n    }\n    .box {\n      content: \"A\\\r\nB\";\n    }\n    .box {\n      content: 'A\\\nB\\\r\nC';\n    }\n  }\n}"
+    )
+
+    let nestedMediaInContainer = CSSOM.CSSContainerRule(
+      "(min-width: 40rem)",
+      rules: [CSSOM.CSSMediaRule("screen", rules: [lfRule])]
+    )
+    XCTAssertEqual(
+      nestedMediaInContainer.cssText,
+      "@container (min-width: 40rem) {\n  @media screen {\n    .box {\n      content: \"A\\\nB\";\n    }\n  }\n}"
+    )
+
+    let hexEscapeLFDecl = CSSOM.CSSStyleDeclaration()
+    hexEscapeLFDecl.appendProperty("content", "\"A\\41\nB\"")
+    let mediaHexLF = CSSOM.CSSMediaRule(
+      "screen",
+      rules: [CSSOM.CSSStyleRule(".box", style: hexEscapeLFDecl)]
+    )
+    XCTAssertEqual(
+      mediaHexLF.cssText,
+      "@media screen {\n  .box {\n    content: \"A\\41\nB\";\n  }\n}"
+    )
+  }
+
+  // MARK: - Variadic animation serialization
+
+  func testVariadicAnimationSerializesCommaSeparatedList() {
+    let first = CSS.SingleAnimation(
+      duration: .time(s(1)),
+      easingFunction: .ease,
+      name: .name("fade")
+    )
+    let second = CSS.SingleAnimation(
+      duration: .time(s(2)),
+      easingFunction: .linear,
+      name: .name("slide")
+    )
+    let third = CSS.SingleAnimation(
+      duration: .time(s(3)),
+      easingFunction: .easeIn,
+      name: .name("fade in")
+    )
+    XCTAssertEqual(animation(first).value, "1s ease fade")
+    XCTAssertEqual(animation(first, second).value, "1s ease fade, 2s linear slide")
+    XCTAssertEqual(animation(first, second, third).value, "1s ease fade, 2s linear slide, 3s ease-in \"fade in\"")
   }
 }

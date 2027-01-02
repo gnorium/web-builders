@@ -152,7 +152,11 @@ public func processStyleBlock(
   prefix: Bool,
   className: String,
   existingStyle: String?,
-  styleSheet: String? = nil
+  styleSheet: String? = nil,
+  registrationID: String? = nil,
+  sourceFileID: String = #fileID,
+  sourceLine: UInt = #line,
+  sourceColumn: UInt = #column
 ) -> (inlineStyle: String, didAppendGlobalStyles: Bool) {
   // Always accumulate into a fresh declaration object so reusing a style block
   // never mutates the caller's CSSStyleDeclaration.
@@ -252,7 +256,14 @@ public func processStyleBlock(
 
   // 5. Append to global styles
   if hasStyleContent {
-    HTMLGlobalStyle.shared.append(styleContent, styleSheet: styleSheet)
+    HTMLGlobalStyle.shared.append(
+      styleContent,
+      styleSheet: styleSheet,
+      registrationID: registrationID,
+      sourceFileID: sourceFileID,
+      sourceLine: sourceLine,
+      sourceColumn: sourceColumn
+    )
   }
 
   return (inlineStyle, hasStyleContent)
@@ -329,6 +340,8 @@ extension HTMLElementBuildable {
   /// Keep inline declarations (including per-instance sizes) in `style`.
   public func styleSheet(
     sourceFileID: String = #fileID,
+    sourceLine: UInt = #line,
+    sourceColumn: UInt = #column,
     @CSSBuilder _ rules: () -> [CSSOM.CSSRule]
   ) -> Self {
     #if SERVER
@@ -340,7 +353,12 @@ extension HTMLElementBuildable {
         let (inline, _) = processStyleBlock(
           cssItems: rules(), prefix: true,
           className: currentAttributeValue("class") ?? "",
-          existingStyle: nil, styleSheet: owner)
+          existingStyle: nil,
+          styleSheet: owner,
+          sourceFileID: sourceFileID,
+          sourceLine: sourceLine,
+          sourceColumn: sourceColumn
+        )
         precondition(inline.isEmpty, "Use .style for inline declarations in \(sourceFileID)")
       }
     #endif
@@ -350,6 +368,8 @@ extension HTMLElementBuildable {
   public func style(
     prefix: Bool = true,
     sourceFileID: String = #fileID,
+    sourceLine: UInt = #line,
+    sourceColumn: UInt = #column,
     @CSSBuilder _ content: () -> [CSSOM.CSSRule]
   ) -> Self {
     let cssItems = content()
@@ -358,7 +378,10 @@ extension HTMLElementBuildable {
       prefix: prefix,
       className: currentAttributeValue("class") ?? "",
       existingStyle: currentAttributeValue("style"),
-      styleSheet: inferredStyleSheetOwner(from: sourceFileID)
+      styleSheet: inferredStyleSheetOwner(from: sourceFileID),
+      sourceFileID: sourceFileID,
+      sourceLine: sourceLine,
+      sourceColumn: sourceColumn
     )
     return stringIsEmpty(inlineStyle) ? self : addingAttribute("style", inlineStyle)
   }

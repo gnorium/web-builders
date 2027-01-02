@@ -6,8 +6,8 @@ import WebTypes
 extension HTML {
   public class HTMLTextAreaElement: HTMLElement {
     /// Creates a `<textarea>` element. HTML serialization in `DOM.Element`
-    /// prepends an extra `\n` when the text begins with `\n` or `\r` so HTML5's
-    /// leading-newline strip preserves the exact value on round-trip parsing.
+    /// escapes carriage returns as `&#13;` and prepends an extra `\n` when the
+    /// text begins with `\n` so HTML5's leading-LF strip preserves exact values.
     public init(_ text: String? = nil) {
       super.init("textarea", inline: true) {
         if let text = text { return [DOM.Text(text)] }
@@ -15,8 +15,30 @@ extension HTML {
       }
     }
 
+    public init(_ content: () -> String) {
+      let text = content()
+      super.init("textarea", inline: true) {
+        [DOM.Text(text)]
+      }
+    }
+
     public override init(id: Int32) {
       super.init(id: id)
+    }
+
+    public func callAsFunction(_ text: String) -> Self {
+      self.children = [DOM.Text(text)]
+      return self
+    }
+
+    public func callAsFunction(_ content: () -> String) -> Self {
+      self.callAsFunction(content())
+    }
+
+    @_disfavoredOverload
+    public override func callAsFunction(@HTMLBuilder content: () -> [DOM.Node]) -> Self {
+      self.children = content()
+      return self
     }
 
     #if CLIENT
@@ -86,3 +108,7 @@ extension HTML.HTMLTextAreaElement {
 }
 
 public func textarea(_ text: String? = nil) -> HTML.HTMLTextAreaElement { HTML.HTMLTextAreaElement(text) }
+
+public func textarea(_ content: () -> String) -> HTML.HTMLTextAreaElement {
+  HTML.HTMLTextAreaElement(content)
+}

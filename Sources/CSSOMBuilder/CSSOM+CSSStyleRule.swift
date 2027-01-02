@@ -174,6 +174,9 @@ extension CSSOM {
       } else {
         full = CSSOM.joinSelectors(prefix, selectorText)
       }
+      if !CSSOM.hasSelectorToken(full) {
+        return ""
+      }
       let entries = style.orderedEntries
       var parts: [String] = []
       var pendingDecls: [CSSOM.OrderedDeclaration] = []
@@ -303,7 +306,7 @@ extension CSSOM {
     var midMatches: [(oldIdx: Int, newIdx: Int)] = []
 
     if midOldCount > 0 && midNewCount > 0 {
-      if midOldCount * midNewCount <= 65_536 {
+      if midOldCount <= 65_536 / midNewCount {
         let cols = midNewCount + 1
         var dp = Array(repeating: 0, count: (midOldCount + 1) * cols)
         var oi = midOldCount - 1
@@ -335,21 +338,26 @@ extension CSSOM {
           }
         }
       } else {
+        var positionsByRule: [ObjectIdentifier: [Int]] = [:]
+        for oi in prefix..<oldEnd {
+          positionsByRule[ObjectIdentifier(old[oi].rule), default: []].append(oi)
+        }
+        var cursorByRule: [ObjectIdentifier: Int] = [:]
         var searchOld = prefix
         for ni in prefix..<newEnd {
-          var found = -1
-          var oi = searchOld
-          while oi < oldEnd {
-            if old[oi].rule === new[ni] {
-              found = oi
-              break
-            }
-            oi += 1
+          let key = ObjectIdentifier(new[ni])
+          guard let positions = positionsByRule[key] else { continue }
+          var cursor = cursorByRule[key] ?? 0
+          while cursor < positions.count && positions[cursor] < searchOld {
+            cursor += 1
           }
-          if found >= 0 {
+          if cursor < positions.count {
+            let found = positions[cursor]
             midMatches.append((found, ni))
             searchOld = found + 1
+            cursor += 1
           }
+          cursorByRule[key] = cursor
         }
       }
     }
@@ -388,12 +396,75 @@ extension CSSOM {
     byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D
   }
 
-  static func trimASCIIWhitespace(_ text: String) -> String {
+  package static func trimASCIIWhitespace(_ text: String) -> String {
     let bytes = Array(text.utf8)
     var start = 0
-    var end = bytes.count
-    while start < end && isASCIIWhitespace(bytes[start]) { start += 1 }
-    while end > start && isASCIIWhitespace(bytes[end - 1]) { end -= 1 }
+    while start < bytes.count && isASCIIWhitespace(bytes[start]) {
+      start += 1
+    }
+    guard start < bytes.count else { return "" }
+    var i = start
+    var end = start
+    var quote: UInt8 = 0
+    var inComment = false
+    while i < bytes.count {
+      let b = bytes[i]
+      if inComment {
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+          inComment = false
+          i += 2
+          end = i
+          continue
+        }
+        i += 1
+        end = i
+        continue
+      }
+      if quote != 0 {
+        if b == 0x5C {
+          if i + 1 < bytes.count && bytes[i + 1] == 0x0D && i + 2 < bytes.count
+            && bytes[i + 2] == 0x0A
+          {
+            i += 3
+          } else if i + 1 < bytes.count
+            && (bytes[i + 1] == 0x0A || bytes[i + 1] == 0x0D || bytes[i + 1] == 0x0C)
+          {
+            i += 2
+          } else {
+            i = advanceCSSEscape(bytes, from: i)
+          }
+          end = i
+          continue
+        }
+        if b == quote { quote = 0 }
+        i += 1
+        end = i
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+        inComment = true
+        i += 2
+        end = i
+        continue
+      }
+      if b == 0x5C {
+        i = advanceCSSEscape(bytes, from: i)
+        end = i
+        continue
+      }
+      if b == 0x22 || b == 0x27 {
+        quote = b
+        i += 1
+        end = i
+        continue
+      }
+      if isASCIIWhitespace(b) {
+        i += 1
+        continue
+      }
+      i += 1
+      end = i
+    }
     if start == 0 && end == bytes.count { return text }
     return String(decoding: bytes[start..<end], as: UTF8.self)
   }
@@ -413,17 +484,31 @@ extension CSSOM {
   }
 
   /// Shared lexical scanner substituting unescaped `&` outside comments and
-  /// quoted string literals.
-  private static func scanAmpersands(_ selector: String, replacingWith replacement: String)
-    -> (result: String, replaced: Bool)
-  {
+  /// quoted string literals. When `compoundWrappedReplacement` is provided,
+  /// any `&` whose surrounding tokens would merge identifiers or violate
+  /// compound-selector grammar for a type/universal parent uses the wrapped form.
+  private static func scanAmpersands(
+    _ selector: String,
+    replacingWith replacement: String,
+    compoundWrappedReplacement: String? = nil
+  ) -> (result: String, replaced: Bool) {
     let bytes = Array(selector.utf8)
     let repBytes = Array(replacement.utf8)
+    let wrappedBytes: [UInt8]
+    let useCompoundGuard: Bool
+    if let wrapped = compoundWrappedReplacement {
+      wrappedBytes = Array(wrapped.utf8)
+      useCompoundGuard = true
+    } else {
+      wrappedBytes = []
+      useCompoundGuard = false
+    }
     var out: [UInt8] = []
     out.reserveCapacity(bytes.count)
     var quote: UInt8 = 0
     var inComment = false
     var replaced = false
+    var prevWasCompoundStartBoundary = true
     var i = 0
     while i < bytes.count {
       let b = bytes[i]
@@ -439,17 +524,32 @@ extension CSSOM {
         continue
       }
       if quote != 0 {
-        out.append(b)
         if b == 0x5C {  // backslash escape inside string
-          if i + 1 < bytes.count {
+          if i + 1 < bytes.count && bytes[i + 1] == 0x0D && i + 2 < bytes.count
+            && bytes[i + 2] == 0x0A
+          {
+            out.append(0x5C)
+            out.append(0x0D)
+            out.append(0x0A)
+            i += 3
+          } else if i + 1 < bytes.count
+            && (bytes[i + 1] == 0x0A || bytes[i + 1] == 0x0D || bytes[i + 1] == 0x0C)
+          {
+            out.append(0x5C)
             out.append(bytes[i + 1])
             i += 2
           } else {
-            i += 1
+            let next = advanceCSSEscape(bytes, from: i)
+            out.append(contentsOf: bytes[i..<next])
+            i = next
           }
           continue
         }
-        if b == quote { quote = 0 }
+        out.append(b)
+        if b == quote {
+          quote = 0
+          prevWasCompoundStartBoundary = false
+        }
         i += 1
         continue
       }
@@ -461,27 +561,72 @@ extension CSSOM {
         continue
       }
       if b == 0x5C {  // backslash escape outside string
-        out.append(b)
-        if i + 1 < bytes.count {
-          out.append(bytes[i + 1])
-          i += 2
-        } else {
-          i += 1
-        }
+        let next = advanceCSSEscape(bytes, from: i)
+        out.append(contentsOf: bytes[i..<next])
+        prevWasCompoundStartBoundary = false
+        i = next
         continue
       }
       if b == 0x22 || b == 0x27 {  // '"' or '\''
         quote = b
         out.append(b)
+        prevWasCompoundStartBoundary = false
         i += 1
         continue
       }
-      if b == 0x26 {  // '&'
-        out.append(contentsOf: repBytes)
-        replaced = true
-      } else {
-        out.append(b)
+      if b == 0x7C && i + 1 < bytes.count && bytes[i + 1] == 0x7C {  // '||'
+        out.append(0x7C)
+        out.append(0x7C)
+        prevWasCompoundStartBoundary = true
+        i += 2
+        continue
       }
+      if b == 0x26 {  // '&'
+        if useCompoundGuard {
+          var after = i + 1
+          while after + 1 < bytes.count && bytes[after] == 0x2F && bytes[after + 1] == 0x2A {
+            after += 2
+            while after + 1 < bytes.count
+              && !(bytes[after] == 0x2A && bytes[after + 1] == 0x2F)
+            {
+              after += 1
+            }
+            if after + 1 < bytes.count {
+              after += 2
+            } else {
+              after = bytes.count
+            }
+          }
+          let afterSafe: Bool
+          if after >= bytes.count {
+            afterSafe = true
+          } else {
+            let next = bytes[after]
+            afterSafe =
+              isASCIIWhitespace(next)
+              || next == 0x3E || next == 0x2B || next == 0x7E  // '>', '+', '~'
+              || (next == 0x7C && after + 1 < bytes.count && bytes[after + 1] == 0x7C)  // '||'
+              || next == 0x2E || next == 0x23 || next == 0x5B || next == 0x3A  // '.', '#', '[', ':'
+              || next == 0x29 || next == 0x2C  // ')', ','
+          }
+          if prevWasCompoundStartBoundary && afterSafe {
+            out.append(contentsOf: repBytes)
+          } else {
+            out.append(contentsOf: wrappedBytes)
+          }
+        } else {
+          out.append(contentsOf: repBytes)
+        }
+        replaced = true
+        prevWasCompoundStartBoundary = false
+        i += 1
+        continue
+      }
+      out.append(b)
+      prevWasCompoundStartBoundary =
+        isASCIIWhitespace(b)
+        || b == 0x3E || b == 0x2B || b == 0x7E  // '>', '+', '~'
+        || b == 0x28 || b == 0x2C  // '(', ','
       i += 1
     }
     return (String(decoding: out, as: UTF8.self), replaced)
@@ -493,11 +638,10 @@ extension CSSOM {
     scanAmpersands(selector, replacingWith: "").replaced
   }
 
-  /// True iff `selector` consists solely of lexical `&` nesting selector(s)
-  /// plus optional ASCII whitespace and CSS comments (e.g. `"&"`, `" & "`).
-  public static func isBareSelfSelector(_ selector: String) -> Bool {
+  /// True iff `selector` contains at least one non-whitespace selector token
+  /// outside CSS comments.
+  static func hasSelectorToken(_ selector: String) -> Bool {
     let bytes = Array(selector.utf8)
-    var sawAmpersand = false
     var inComment = false
     var i = 0
     while i < bytes.count {
@@ -520,7 +664,48 @@ extension CSSOM {
         i += 1
         continue
       }
+      return true
+    }
+    return false
+  }
+
+  /// True iff `selector` consists solely of one or more adjacent `&` nesting
+  /// selectors (a single self compound) with optional leading/trailing ASCII
+  /// whitespace and CSS comments (e.g. `"&"`, `" & "`, `"&&"`), rejecting
+  /// internal descendant whitespace such as `"& &"` or `"& /* note */ &"`.
+  public static func isBareSelfSelector(_ selector: String) -> Bool {
+    let bytes = Array(selector.utf8)
+    var sawAmpersand = false
+    var sawWhitespaceAfterAmpersand = false
+    var inComment = false
+    var i = 0
+    while i < bytes.count {
+      let b = bytes[i]
+      if inComment {
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+        inComment = true
+        i += 2
+        continue
+      }
+      if isASCIIWhitespace(b) {
+        if sawAmpersand {
+          sawWhitespaceAfterAmpersand = true
+        }
+        i += 1
+        continue
+      }
       if b == 0x26 {  // '&'
+        if sawWhitespaceAfterAmpersand {
+          return false
+        }
         sawAmpersand = true
         i += 1
         continue
@@ -542,7 +727,7 @@ extension CSSOM {
   /// Advances `index` past a CSS backslash escape starting at `bytes[index] == 0x5C`.
   /// Per CSS Syntax Level 3, a hex escape consumes up to 6 hex digits plus one
   /// optional trailing whitespace (treating CRLF as a single whitespace).
-  private static func advanceCSSEscape(_ bytes: [UInt8], from index: Int) -> Int {
+  package static func advanceCSSEscape(_ bytes: [UInt8], from index: Int) -> Int {
     var i = index + 1
     guard i < bytes.count else { return i }
     if isCSSHexDigit(bytes[i]) {
@@ -560,7 +745,43 @@ extension CSSOM {
       }
       return i
     }
-    return i + 1
+    if bytes[i] == 0x0A || bytes[i] == 0x0C || bytes[i] == 0x0D {
+      return i
+    }
+    i += 1
+    while i < bytes.count && (bytes[i] & 0xC0) == 0x80 {
+      i += 1
+    }
+    return i
+  }
+
+  /// True iff the first selector token (skipping leading whitespace and comments)
+  /// is a type selector, universal selector (`*`), or namespace-qualified
+  /// type/universal selector (`svg|a`, `|div`, `*|*`).
+  private static func startsWithTypeOrUniversalSelector(_ selector: String) -> Bool {
+    let bytes = Array(selector.utf8)
+    var i = 0
+    while i < bytes.count {
+      let b = bytes[i]
+      if isASCIIWhitespace(b) {
+        i += 1
+        continue
+      }
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+        i += 2
+        while i + 1 < bytes.count && !(bytes[i] == 0x2A && bytes[i + 1] == 0x2F) {
+          i += 1
+        }
+        if i + 1 < bytes.count {
+          i += 2
+        } else {
+          return false
+        }
+        continue
+      }
+      return b != 0x2E && b != 0x23 && b != 0x5B && b != 0x3A && b != 0x26
+    }
+    return false
   }
 
   /// True iff `selector` contains a top-level CSS combinator (`>`, `+`, `~`,
@@ -741,7 +962,8 @@ extension CSSOM {
     let next = bytes[after]
     let safeFollow =
       isASCIIWhitespace(next)
-      || next == 0x3E || next == 0x2B || next == 0x7E || next == 0x7C  // '>', '+', '~', '|'
+      || next == 0x3E || next == 0x2B || next == 0x7E  // '>', '+', '~'
+      || (next == 0x7C && after + 1 < bytes.count && bytes[after + 1] == 0x7C)  // '||'
       || next == 0x2E || next == 0x23 || next == 0x5B || next == 0x3A  // '.', '#', '[', ':'
     return AmpersandInspection(count: 1, isSingleLeadingSafe: safeFollow)
   }
@@ -750,36 +972,46 @@ extension CSSOM {
   /// Multi-selector parent lists are wrapped in `:is(...)` so mixed combinations
   /// (e.g. `.a, .b` + `& + &` -> `:is(.a, .b) + :is(.a, .b)`) and maximum-specificity
   /// behavior (e.g. `#id, .a`) are preserved. Single complex parent selectors
-  /// containing top-level combinators are also wrapped in `:is(...)` whenever
-  /// raw substitution would alter nesting semantics (e.g. `.list .item` + `& + &`
-  /// -> `:is(.list .item) + :is(.list .item)` or `.dark &` -> `.dark :is(.list .item)`).
+  /// containing top-level combinators, and type/universal parents substituted into
+  /// compound positions, are also wrapped in `:is(...)` whenever raw substitution
+  /// would alter nesting semantics or compound-selector grammar.
   /// `&` is recognized only outside CSS comments, quoted strings, and backslash escapes.
   public static func joinSelectors(_ parent: String, _ child: String) -> String {
     let trimmedParent = trimASCIIWhitespace(parent)
-    if stringIsEmpty(trimmedParent) {
+    if !hasSelectorToken(trimmedParent) {
       let (stripped, replaced) = scanAmpersands(child, replacingWith: "")
-      return replaced ? trimASCIIWhitespace(stripped) : child
+      if !replaced { return child }
+      return hasSelectorToken(stripped) ? trimASCIIWhitespace(stripped) : ""
     }
     if stringIsEmpty(child) { return parent }
 
     var nonEmptyParents: [String] = []
     for p in splitSelectorList(trimmedParent) {
       let tp = trimASCIIWhitespace(p)
-      if !stringIsEmpty(tp) { nonEmptyParents.append(tp) }
+      if hasSelectorToken(tp) { nonEmptyParents.append(tp) }
     }
     if nonEmptyParents.isEmpty {
       let (stripped, replaced) = scanAmpersands(child, replacingWith: "")
-      return replaced ? trimASCIIWhitespace(stripped) : child
+      if !replaced { return child }
+      return hasSelectorToken(stripped) ? trimASCIIWhitespace(stripped) : ""
     }
 
     let singleParent: String?
+    let singleParentIsComplex: Bool
+    let singleParentNeedsCompoundGuard: Bool
     let wrappedParentExpr: String
     if nonEmptyParents.count == 1 {
       let only = nonEmptyParents[0]
       singleParent = only
-      wrappedParentExpr = isComplexSelector(only) ? ":is(\(only))" : only
+      singleParentIsComplex = isComplexSelector(only)
+      singleParentNeedsCompoundGuard =
+        !singleParentIsComplex && startsWithTypeOrUniversalSelector(only)
+      wrappedParentExpr =
+        (singleParentIsComplex || singleParentNeedsCompoundGuard) ? ":is(\(only))" : only
     } else {
       singleParent = nil
+      singleParentIsComplex = false
+      singleParentNeedsCompoundGuard = false
       wrappedParentExpr = ":is(\(stringJoin(nonEmptyParents, separator: ", ")))"
     }
 
@@ -795,14 +1027,23 @@ extension CSSOM {
     for trimmedChild in nonEmptyChildren {
       let inspection = inspectAmpersands(trimmedChild)
       if inspection.count > 0 {
-        let replacement: String
-        if let rawSingle = singleParent, inspection.isSingleLeadingSafe {
-          replacement = rawSingle
+        if let rawSingle = singleParent, singleParentNeedsCompoundGuard {
+          let (expanded, _) = scanAmpersands(
+            trimmedChild,
+            replacingWith: rawSingle,
+            compoundWrappedReplacement: wrappedParentExpr
+          )
+          result.append(expanded)
         } else {
-          replacement = wrappedParentExpr
+          let replacement: String
+          if let rawSingle = singleParent, !singleParentIsComplex || inspection.isSingleLeadingSafe {
+            replacement = rawSingle
+          } else {
+            replacement = wrappedParentExpr
+          }
+          let (expanded, _) = scanAmpersands(trimmedChild, replacingWith: replacement)
+          result.append(expanded)
         }
-        let (expanded, _) = scanAmpersands(trimmedChild, replacingWith: replacement)
-        result.append(expanded)
       } else {
         let prefix = singleParent ?? wrappedParentExpr
         if stringStartsWith(trimmedChild, ":") || stringStartsWith(trimmedChild, "[") {
@@ -837,14 +1078,27 @@ extension CSSOM {
         continue
       }
       if quote != 0 {
-        if byte == 0x5C { i += 2; continue }  // backslash escape
+        if byte == 0x5C {
+          if i + 1 < bytes.count && bytes[i + 1] == 0x0D && i + 2 < bytes.count
+            && bytes[i + 2] == 0x0A
+          {
+            i += 3
+          } else if i + 1 < bytes.count
+            && (bytes[i + 1] == 0x0A || bytes[i + 1] == 0x0D || bytes[i + 1] == 0x0C)
+          {
+            i += 2
+          } else {
+            i = advanceCSSEscape(bytes, from: i)
+          }
+          continue
+        }
         if byte == quote { quote = 0 }
       } else if byte == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {  // '/*'
         inComment = true
         i += 2
         continue
       } else if byte == 0x5C {  // backslash escape in selector identifier
-        i += 2
+        i = advanceCSSEscape(bytes, from: i)
         continue
       } else if byte == 0x22 || byte == 0x27 {  // " '
         quote = byte

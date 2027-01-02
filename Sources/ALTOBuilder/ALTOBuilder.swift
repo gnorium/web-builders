@@ -8,6 +8,13 @@ public enum ALTOValidationError: Error, Sendable, Equatable {
   case invalidConfidence(Double)
   case invalidXMLID(Swift.String)
   case duplicateXMLID(Swift.String)
+  case invalidXMLCharacter(
+    field: Swift.String,
+    pageID: Swift.String,
+    lineIndex: Int?,
+    stringIndex: Int?,
+    scalarValue: UInt32
+  )
 
   public static func == (lhs: ALTOValidationError, rhs: ALTOValidationError) -> Bool {
     switch (lhs, rhs) {
@@ -24,6 +31,15 @@ public enum ALTOValidationError: Error, Sendable, Equatable {
       return stringEquals(a, b)
     case (.duplicateXMLID(let a), .duplicateXMLID(let b)):
       return stringEquals(a, b)
+    case (
+      .invalidXMLCharacter(let aField, let aPage, let aLine, let aString, let aScalar),
+      .invalidXMLCharacter(let bField, let bPage, let bLine, let bString, let bScalar)
+    ):
+      return stringEquals(aField, bField)
+        && stringEquals(aPage, bPage)
+        && aLine == bLine
+        && aString == bString
+        && aScalar == bScalar
     default:
       return false
     }
@@ -132,19 +148,55 @@ public enum ALTOBuilder {
       }
     }
     for page in pages {
+      if let printed = page.printedImgNr ?? page.label, !stringIsEmpty(printed) {
+        try validateXML10Characters(
+          in: printed,
+          field: "PRINTED_IMG_NR",
+          pageID: page.identifier,
+          lineIndex: nil,
+          stringIndex: nil
+        )
+      }
       for (li, line) in page.textLines.enumerated() {
         guard !line.strings.isEmpty else {
           throw ALTOValidationError.emptyTextLine(
             pageID: page.identifier, blockIndex: li, lineIndex: li)
         }
-        for s in line.strings {
+        for (wi, s) in line.strings.enumerated() {
           guard s.confidence.isFinite, s.confidence >= 0.0, s.confidence <= 1.0 else {
             throw ALTOValidationError.invalidConfidence(s.confidence)
           }
+          try validateXML10Characters(
+            in: s.content,
+            field: "CONTENT",
+            pageID: page.identifier,
+            lineIndex: li,
+            stringIndex: wi
+          )
         }
       }
     }
     return usedIDs
+  }
+
+  private static func validateXML10Characters(
+    in value: Swift.String,
+    field: Swift.String,
+    pageID: Swift.String,
+    lineIndex: Int?,
+    stringIndex: Int?
+  ) throws {
+    for scalar in value.unicodeScalars {
+      guard XML.Element.isValidXML10Scalar(scalar) else {
+        throw ALTOValidationError.invalidXMLCharacter(
+          field: field,
+          pageID: pageID,
+          lineIndex: lineIndex,
+          stringIndex: stringIndex,
+          scalarValue: scalar.value
+        )
+      }
+    }
   }
 
   private static func allocateID(preferred: Swift.String, usedIDs: inout Set<[UInt8]>) -> Swift.String {

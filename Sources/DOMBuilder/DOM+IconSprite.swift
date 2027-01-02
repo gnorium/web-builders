@@ -267,8 +267,8 @@ import WebTypes
 
       /// Whether this `<svg>` explicitly opted out of icon spriting (`data-sprite="false"`).
       static func optsOut(_ svg: Element) -> Bool {
-        for (name, value) in svg.attributes {
-          if stringEquals(name, "data-sprite"), stringEquals(value, "false") { return true }
+        if let value = svg.currentAttributeValue("data-sprite"), stringEquals(value, "false") {
+          return true
         }
         return false
       }
@@ -283,21 +283,40 @@ import WebTypes
       ]
 
       static func spritable(_ svg: Element) -> Bool {
-        guard !svg.children.isEmpty else { return false }
+        guard !svg.children.isEmpty, !optsOut(svg) else { return false }
         var iconClass = false
-        for (name, value) in svg.attributes {
-          if stringEquals(name, "data-sprite"), stringEquals(value, "false") { return false }
-          if stringEquals(name, "class") {
-            for token in value.split(separator: " ") where token.hasSuffix("-icon-view") { iconClass = true }
+        if let classValue = svg.currentAttributeValue("class") {
+          for token in classValue.split(separator: " ") where token.hasSuffix("-icon-view") {
+            iconClass = true
+            break
           }
         }
-        return iconClass && svg.children.allSatisfy(plainShape)
+        guard iconClass else { return false }
+        return allPlainShapes(svg.children)
       }
 
-      private static func plainShape(_ node: Node) -> Bool {
-        guard let element = node as? Element, shapeTags.contains(element.tag) else { return false }
-        for (name, _) in element.attributes where !shapeAttributes.contains(name) { return false }
-        return element.children.allSatisfy(plainShape)
+      private static func allPlainShapes(_ roots: [Node]) -> Bool {
+        var stack: [Node] = []
+        stack.reserveCapacity(roots.count)
+        var i = roots.count - 1
+        while i >= 0 {
+          stack.append(roots[i])
+          i -= 1
+        }
+        while let node = stack.popLast() {
+          guard let element = node as? Element, shapeTags.contains(element.tag) else {
+            return false
+          }
+          for (name, _) in element.attributes where !shapeAttributes.contains(name) {
+            return false
+          }
+          var j = element.children.count - 1
+          while j >= 0 {
+            stack.append(element.children[j])
+            j -= 1
+          }
+        }
+        return true
       }
     }
   }

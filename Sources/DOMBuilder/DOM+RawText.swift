@@ -2,23 +2,46 @@ import EmbeddedSwiftUtilities
 import WebTypes
 
 extension DOM.Element {
-  /// Raw text is a property of the enclosing element. Decide at serialization
-  /// time so every child and the final script type participate in one pass.
+  /// Raw text is a property of enclosing HTML `<script>` and `<style>` elements.
+  /// Foreign SVG/MathML elements use ordinary escaped character data instead.
   internal func sanitizedRawText() -> String? {
-    guard Self.isRawTextTag(tag) else { return nil }
+    guard Self.isRawTextTag(tag, ns: ns) else { return nil }
 
     var pending = StringBuffer()
-    for node in Self.flattenFragments(children) {
-      if let text = node as? DOM.Text {
-        pending.append(text.effectiveText)
-      } else {
+    var stack: [DOM.Node] = []
+    stack.reserveCapacity(children.count)
+    var i = children.count - 1
+    while i >= 0 {
+      stack.append(children[i])
+      i -= 1
+    }
+    while let node = stack.popLast() {
+      if let fragment = node as? DOM.DocumentFragment {
+        let resolved = Self.effectiveFragmentChildren(fragment)
+        var j = resolved.count - 1
+        while j >= 0 {
+          stack.append(resolved[j])
+          j -= 1
+        }
+      } else if let text = node as? DOM.Text {
+        if let structured = text.structuredNodes {
+          var j = structured.count - 1
+          while j >= 0 {
+            stack.append(structured[j])
+            j -= 1
+          }
+        } else {
+          pending.append(text.effectiveText)
+        }
+      } else if !Self.isInertInHTML(node) {
         pending.append(node.render())
       }
     }
-    return Self.sanitizedRawText(tag: tag, attributes: attributes, body: pending.build())
+    return Self.sanitizedRawText(tag: tag, ns: ns, attributes: attributes, body: pending.build())
   }
 
-  internal static func isRawTextTag(_ tag: String) -> Bool {
+  internal static func isRawTextTag(_ tag: String, ns: DOM.Namespace = .html) -> Bool {
+    guard case .html = ns else { return false }
     guard let first = tag.utf8.first, first == 83 || first == 115 else { return false }
     let name = asciiLowercased(tag)
     return stringEquals(name, "style") || stringEquals(name, "script")
@@ -26,9 +49,11 @@ extension DOM.Element {
 
   internal static func sanitizedRawText(
     tag: String,
+    ns: DOM.Namespace = .html,
     attributes: [(String, String)],
     body: String
   ) -> String? {
+    guard case .html = ns else { return nil }
     guard let first = tag.utf8.first, first == 83 || first == 115 else { return nil }
     let name = asciiLowercased(tag)
     let isStyle = stringEquals(name, "style")

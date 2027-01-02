@@ -6,7 +6,12 @@ extension CSSOM {
   public final class CSSKeyframesRule: CSSOM.CSSRule {
     public var keyframesName: CSS.KeyframesName
     public var name: String {
-      get { keyframesName.value }
+      get {
+        switch keyframesName {
+        case .name(let raw):
+          return raw
+        }
+      }
       set { keyframesName = .name(newValue) }
     }
     public let cssRules: CSSOM.CSSRuleList

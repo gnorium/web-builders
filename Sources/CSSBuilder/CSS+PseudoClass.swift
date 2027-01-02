@@ -1,256 +1,184 @@
 import CSSOMBuilder
+import EmbeddedSwiftUtilities
 import WebTypes
 
-#if SERVER
-  extension CSS {
-    public enum PseudoClass: Equatable {
-      case root
-      case hover
-      case focus
-      case focusVisible
-      case focusWithin
-      case active
-      case visited
-      case link
-      case disabled
-      case enabled
-      case checked
-      case indeterminate
-      case firstChild
-      case lastChild
-      case nthChild(String)
-      case nthOfType(String)
-      case firstOfType
-      case lastOfType
-      case onlyChild
-      case onlyOfType
-      case empty
-      case target
-      case optional
-      case required
-      case valid
-      case invalid
-      case inRange
-      case outOfRange
-      case readOnly
-      case readWrite
-      case has(String)
-      case not(String)
-      case `is`(String)
-      /// The element's directionality, inherited from `dir`—`ltr` or `rtl`.
-      case dir(String)
+extension CSS {
+  /// A CSS pseudo-class selector (`:hover`, `:nth-child(2)`, `:dir(rtl)`).
+  /// One definition for server and client: equality and parsing use
+  /// Embedded-safe UTF-8 byte helpers without triggering Unicode normalization.
+  public enum PseudoClass: Equatable, RawRepresentable {
+    case root
+    case hover
+    case focus
+    case focusVisible
+    case focusWithin
+    case active
+    case visited
+    case link
+    case disabled
+    case enabled
+    case checked
+    case indeterminate
+    case firstChild
+    case lastChild
+    case nthChild(String)
+    case nthOfType(String)
+    case firstOfType
+    case lastOfType
+    case onlyChild
+    case onlyOfType
+    case empty
+    case target
+    case optional
+    case required
+    case valid
+    case invalid
+    case inRange
+    case outOfRange
+    case readOnly
+    case readWrite
+    case has(String)
+    case not(String)
+    case `is`(String)
+    /// The element's directionality, inherited from `dir`—`ltr` or `rtl`.
+    case dir(String)
 
-      public var rawValue: String {
-        switch self {
-        case .root: return ":root"
-        case .hover: return ":hover"
-        case .focus: return ":focus"
-        case .focusVisible: return ":focus-visible"
-        case .focusWithin: return ":focus-within"
-        case .active: return ":active"
-        case .visited: return ":visited"
-        case .link: return ":link"
-        case .disabled: return ":disabled"
-        case .enabled: return ":enabled"
-        case .checked: return ":checked"
-        case .indeterminate: return ":indeterminate"
-        case .firstChild: return ":first-child"
-        case .lastChild: return ":last-child"
-        case .nthChild(let arg): return ":nth-child(\(arg))"
-        case .nthOfType(let arg): return ":nth-of-type(\(arg))"
-        case .firstOfType: return ":first-of-type"
-        case .lastOfType: return ":last-of-type"
-        case .onlyChild: return ":only-child"
-        case .onlyOfType: return ":only-of-type"
-        case .empty: return ":empty"
-        case .target: return ":target"
-        case .optional: return ":optional"
-        case .required: return ":required"
-        case .valid: return ":valid"
-        case .invalid: return ":invalid"
-        case .inRange: return ":in-range"
-        case .outOfRange: return ":out-of-range"
-        case .readOnly: return ":read-only"
-        case .readWrite: return ":read-write"
-        case .has(let selector): return ":has(\(selector))"
-        case .not(let selector): return ":not(\(selector))"
-        case .is(let selector): return ":is(\(selector))"
-        case .dir(let direction): return ":dir(\(escapeCSSIdent(direction)))"
-        }
+    public var rawValue: String {
+      switch self {
+      case .root: return ":root"
+      case .hover: return ":hover"
+      case .focus: return ":focus"
+      case .focusVisible: return ":focus-visible"
+      case .focusWithin: return ":focus-within"
+      case .active: return ":active"
+      case .visited: return ":visited"
+      case .link: return ":link"
+      case .disabled: return ":disabled"
+      case .enabled: return ":enabled"
+      case .checked: return ":checked"
+      case .indeterminate: return ":indeterminate"
+      case .firstChild: return ":first-child"
+      case .lastChild: return ":last-child"
+      case .nthChild(let arg): return ":nth-child(\(arg))"
+      case .nthOfType(let arg): return ":nth-of-type(\(arg))"
+      case .firstOfType: return ":first-of-type"
+      case .lastOfType: return ":last-of-type"
+      case .onlyChild: return ":only-child"
+      case .onlyOfType: return ":only-of-type"
+      case .empty: return ":empty"
+      case .target: return ":target"
+      case .optional: return ":optional"
+      case .required: return ":required"
+      case .valid: return ":valid"
+      case .invalid: return ":invalid"
+      case .inRange: return ":in-range"
+      case .outOfRange: return ":out-of-range"
+      case .readOnly: return ":read-only"
+      case .readWrite: return ":read-write"
+      case .has(let selector): return ":has(\(selector))"
+      case .not(let selector): return ":not(\(selector))"
+      case .is(let selector): return ":is(\(selector))"
+      case .dir(let direction): return ":dir(\(escapeCSSIdent(direction)))"
       }
-
-      public static func not(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
-        .not(pseudoClass.rawValue)
-      }
-
-      public static func `is`(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
-        .is(pseudoClass.rawValue)
-      }
-
-      public static func nthChild(_ n: Int) -> CSS.PseudoClass { .nthChild("\(n)") }
-      public static func nthOfType(_ n: Int) -> CSS.PseudoClass { .nthOfType("\(n)") }
     }
-  }
-#endif
 
-#if CLIENT
-  import EmbeddedSwiftUtilities
-  extension CSS {
-    public enum PseudoClass: Equatable, RawRepresentable {
-      case root
-      case hover
-      case focus
-      case focusVisible
-      case focusWithin
-      case active
-      case visited
-      case link
-      case disabled
-      case enabled
-      case checked
-      case indeterminate
-      case firstChild
-      case lastChild
-      case nthChild(String)
-      case nthOfType(String)
-      case firstOfType
-      case lastOfType
-      case onlyChild
-      case onlyOfType
-      case empty
-      case target
-      case optional
-      case required
-      case valid
-      case invalid
-      case inRange
-      case outOfRange
-      case readOnly
-      case readWrite
-      case has(String)
-      case not(String)
-      case `is`(String)
-      /// The element's directionality, inherited from `dir`—`ltr` or `rtl`.
-      case dir(String)
-
-      public var rawValue: String {
-        switch self {
-        case .root: return ":root"
-        case .hover: return ":hover"
-        case .focus: return ":focus"
-        case .focusVisible: return ":focus-visible"
-        case .focusWithin: return ":focus-within"
-        case .active: return ":active"
-        case .visited: return ":visited"
-        case .link: return ":link"
-        case .disabled: return ":disabled"
-        case .enabled: return ":enabled"
-        case .checked: return ":checked"
-        case .indeterminate: return ":indeterminate"
-        case .firstChild: return ":first-child"
-        case .lastChild: return ":last-child"
-        case .nthChild(let arg): return ":nth-child(\(arg))"
-        case .nthOfType(let arg): return ":nth-of-type(\(arg))"
-        case .firstOfType: return ":first-of-type"
-        case .lastOfType: return ":last-of-type"
-        case .onlyChild: return ":only-child"
-        case .onlyOfType: return ":only-of-type"
-        case .empty: return ":empty"
-        case .target: return ":target"
-        case .optional: return ":optional"
-        case .required: return ":required"
-        case .valid: return ":valid"
-        case .invalid: return ":invalid"
-        case .inRange: return ":in-range"
-        case .outOfRange: return ":out-of-range"
-        case .readOnly: return ":read-only"
-        case .readWrite: return ":read-write"
-        case .has(let selector): return ":has(\(selector))"
-        case .not(let selector): return ":not(\(selector))"
-        case .is(let selector): return ":is(\(selector))"
-        case .dir(let direction): return ":dir(\(escapeCSSIdent(direction)))"
-        }
+    public init?(rawValue: String) {
+      if stringEquals(rawValue, ":root") {
+        self = .root
+      } else if stringEquals(rawValue, ":hover") {
+        self = .hover
+      } else if stringEquals(rawValue, ":focus") {
+        self = .focus
+      } else if stringEquals(rawValue, ":focus-visible") {
+        self = .focusVisible
+      } else if stringEquals(rawValue, ":focus-within") {
+        self = .focusWithin
+      } else if stringEquals(rawValue, ":active") {
+        self = .active
+      } else if stringEquals(rawValue, ":visited") {
+        self = .visited
+      } else if stringEquals(rawValue, ":link") {
+        self = .link
+      } else if stringEquals(rawValue, ":disabled") {
+        self = .disabled
+      } else if stringEquals(rawValue, ":enabled") {
+        self = .enabled
+      } else if stringEquals(rawValue, ":checked") {
+        self = .checked
+      } else if stringEquals(rawValue, ":indeterminate") {
+        self = .indeterminate
+      } else if stringEquals(rawValue, ":first-child") {
+        self = .firstChild
+      } else if stringEquals(rawValue, ":last-child") {
+        self = .lastChild
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":nth-child(") {
+        guard !stringIsEmpty(CSSOM.trimASCIIWhitespace(arg)) else { return nil }
+        self = .nthChild(arg)
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":nth-of-type(") {
+        guard !stringIsEmpty(CSSOM.trimASCIIWhitespace(arg)) else { return nil }
+        self = .nthOfType(arg)
+      } else if stringEquals(rawValue, ":first-of-type") {
+        self = .firstOfType
+      } else if stringEquals(rawValue, ":last-of-type") {
+        self = .lastOfType
+      } else if stringEquals(rawValue, ":only-child") {
+        self = .onlyChild
+      } else if stringEquals(rawValue, ":only-of-type") {
+        self = .onlyOfType
+      } else if stringEquals(rawValue, ":empty") {
+        self = .empty
+      } else if stringEquals(rawValue, ":target") {
+        self = .target
+      } else if stringEquals(rawValue, ":optional") {
+        self = .optional
+      } else if stringEquals(rawValue, ":required") {
+        self = .required
+      } else if stringEquals(rawValue, ":valid") {
+        self = .valid
+      } else if stringEquals(rawValue, ":invalid") {
+        self = .invalid
+      } else if stringEquals(rawValue, ":in-range") {
+        self = .inRange
+      } else if stringEquals(rawValue, ":out-of-range") {
+        self = .outOfRange
+      } else if stringEquals(rawValue, ":read-only") {
+        self = .readOnly
+      } else if stringEquals(rawValue, ":read-write") {
+        self = .readWrite
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":has(") {
+        guard !stringIsEmpty(CSSOM.trimASCIIWhitespace(arg)) else { return nil }
+        self = .has(arg)
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":not(") {
+        guard !stringIsEmpty(CSSOM.trimASCIIWhitespace(arg)) else { return nil }
+        self = .not(arg)
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":is(") {
+        guard !stringIsEmpty(CSSOM.trimASCIIWhitespace(arg)) else { return nil }
+        self = .is(arg)
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: ":dir(") {
+        let trimmed = CSSOM.trimASCIIWhitespace(arg)
+        guard !stringIsEmpty(trimmed) else { return nil }
+        self = .dir(decodeCSSIdent(trimmed))
+      } else {
+        return nil
       }
-
-      public init?(rawValue: String) {
-        if stringEquals(rawValue, ":root") {
-          self = .root
-        } else if stringEquals(rawValue, ":hover") {
-          self = .hover
-        } else if stringEquals(rawValue, ":focus") {
-          self = .focus
-        } else if stringEquals(rawValue, ":focus-visible") {
-          self = .focusVisible
-        } else if stringEquals(rawValue, ":focus-within") {
-          self = .focusWithin
-        } else if stringEquals(rawValue, ":active") {
-          self = .active
-        } else if stringEquals(rawValue, ":visited") {
-          self = .visited
-        } else if stringEquals(rawValue, ":link") {
-          self = .link
-        } else if stringEquals(rawValue, ":disabled") {
-          self = .disabled
-        } else if stringEquals(rawValue, ":enabled") {
-          self = .enabled
-        } else if stringEquals(rawValue, ":checked") {
-          self = .checked
-        } else if stringEquals(rawValue, ":indeterminate") {
-          self = .indeterminate
-        } else if stringEquals(rawValue, ":first-child") {
-          self = .firstChild
-        } else if stringEquals(rawValue, ":last-child") {
-          self = .lastChild
-        } else if stringEquals(rawValue, ":first-of-type") {
-          self = .firstOfType
-        } else if stringEquals(rawValue, ":last-of-type") {
-          self = .lastOfType
-        } else if stringEquals(rawValue, ":only-child") {
-          self = .onlyChild
-        } else if stringEquals(rawValue, ":only-of-type") {
-          self = .onlyOfType
-        } else if stringEquals(rawValue, ":empty") {
-          self = .empty
-        } else if stringEquals(rawValue, ":target") {
-          self = .target
-        } else if stringEquals(rawValue, ":optional") {
-          self = .optional
-        } else if stringEquals(rawValue, ":required") {
-          self = .required
-        } else if stringEquals(rawValue, ":valid") {
-          self = .valid
-        } else if stringEquals(rawValue, ":invalid") {
-          self = .invalid
-        } else if stringEquals(rawValue, ":in-range") {
-          self = .inRange
-        } else if stringEquals(rawValue, ":out-of-range") {
-          self = .outOfRange
-        } else if stringEquals(rawValue, ":read-only") {
-          self = .readOnly
-        } else if stringEquals(rawValue, ":read-write") {
-          self = .readWrite
-        } else {
-          return nil
-        }
-      }
-
-      public static func == (lhs: CSS.PseudoClass, rhs: CSS.PseudoClass) -> Bool {
-        stringEquals(lhs.rawValue, rhs.rawValue)
-      }
-
-      public static func not(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
-        .not(pseudoClass.rawValue)
-      }
-
-      public static func `is`(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
-        .is(pseudoClass.rawValue)
-      }
-
-      public static func nthChild(_ n: Int) -> CSS.PseudoClass { .nthChild("\(n)") }
-      public static func nthOfType(_ n: Int) -> CSS.PseudoClass { .nthOfType("\(n)") }
     }
+
+    public static func == (lhs: CSS.PseudoClass, rhs: CSS.PseudoClass) -> Bool {
+      stringEquals(lhs.rawValue, rhs.rawValue)
+    }
+
+    public static func not(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
+      .not(pseudoClass.rawValue)
+    }
+
+    public static func `is`(_ pseudoClass: CSS.PseudoClass) -> CSS.PseudoClass {
+      .is(pseudoClass.rawValue)
+    }
+
+    public static func nthChild(_ n: Int) -> CSS.PseudoClass { .nthChild(intToString(n)) }
+    public static func nthOfType(_ n: Int) -> CSS.PseudoClass { .nthOfType(intToString(n)) }
   }
-#endif
+}
 
 // Shared helper functions
 #if CLIENT

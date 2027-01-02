@@ -15,5 +15,9 @@ extension HTMLContent {
 }
 
 extension DOM.Node: HTMLContent {
-  public var serializedTextContent: String? { (self as? DOM.Text)?.content }
+  public var serializedTextContent: String? {
+    guard let text = self as? DOM.Text else { return nil }
+    if text.structuredNodes != nil { return text.render() }
+    return text.content
+  }
 }

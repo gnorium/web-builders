@@ -11,9 +11,11 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
   /// Original structured interpolation components when initialized via string
   /// interpolation; `nil` for plain text or explicitly raw HTML strings.
   public let interpolationParts: [InterpolationPart]?
+  private let hasInterpolatedNode: Bool
 
   public init(content: String, isRaw: Bool = false) {
     self.interpolationParts = nil
+    self.hasInterpolatedNode = false
     super.init(content, isRaw: isRaw)
   }
 
@@ -26,17 +28,12 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
         break
       }
     }
+    self.hasInterpolatedNode = hasNode
     if hasNode {
-      var markup = StringBuffer()
-      for part in parts {
-        switch part {
-        case .text(let s):
-          markup.append(escapeHTMLTextContent(s))
-        case .node(let n):
-          markup.append(n.render())
-        }
-      }
-      super.init(markup.build(), isRaw: true)
+      // Keep interpolated nodes live and structured until final serialization
+      // so late mutations, enclosing whitespace rules, and active sprite
+      // contexts apply consistently across HTML, live DOM, and XML.
+      super.init("", isRaw: false)
     } else {
       var plain = StringBuffer()
       for part in parts {
@@ -50,6 +47,7 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
 
   public override init(id: Int32) {
     self.interpolationParts = nil
+    self.hasInterpolatedNode = false
     super.init(id: id)
   }
 
@@ -62,7 +60,7 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
   }
 
   public override var structuredNodes: [DOM.Node]? {
-    guard let interpolationParts else { return nil }
+    guard hasInterpolatedNode, let interpolationParts else { return nil }
     var nodes: [DOM.Node] = []
     nodes.reserveCapacity(interpolationParts.count)
     for part in interpolationParts {
@@ -82,7 +80,8 @@ public class HTMLText: DOM.Text, ExpressibleByStringInterpolation {
     var parts: [InterpolationPart] = []
 
     public init(literalCapacity: Int, interpolationCount: Int) {
-      parts.reserveCapacity(interpolationCount * 2 + 1)
+      let clampedCount = interpolationCount <= 0 ? 0 : min(interpolationCount, 4096)
+      parts.reserveCapacity(clampedCount * 2 + 1)
     }
 
     public mutating func appendLiteral(_ literal: String) {

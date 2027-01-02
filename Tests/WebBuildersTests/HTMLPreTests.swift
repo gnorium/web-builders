@@ -6,10 +6,12 @@ import XCTest
 final class HTMLPreTests: XCTestCase {
   func testLeadingNewlineIsDoubledForHTML5RoundTrip() {
     XCTAssertEqual(renderHTML { pre("\nabc") }, "<pre>\n\nabc</pre>")
-    XCTAssertEqual(renderHTML { pre("\r\nabc") }, "<pre>\n\r\nabc</pre>")
+    XCTAssertEqual(renderHTML { pre("\r\nabc") }, "<pre>&#13;\nabc</pre>")
     XCTAssertEqual(renderHTML { pre("\n") }, "<pre>\n\n</pre>")
     XCTAssertEqual(renderHTML { pre("\n\nabc") }, "<pre>\n\n\nabc</pre>")
-    XCTAssertEqual(renderHTML { pre("\rabc") }, "<pre>\n\rabc</pre>")
+    XCTAssertEqual(renderHTML { pre("\rabc") }, "<pre>&#13;abc</pre>")
+    XCTAssertEqual(renderHTML { pre("a\rb") }, "<pre>a&#13;b</pre>")
+    XCTAssertEqual(renderHTML { pre("a\r\nb") }, "<pre>a&#13;\nb</pre>")
     XCTAssertEqual(renderHTML { pre { "\nabc" } }, "<pre>\n\nabc</pre>")
     XCTAssertEqual(
       renderHTML { pre { DOM.DocumentFragment([DOM.Text("\nabc")]) } },
@@ -23,6 +25,24 @@ final class HTMLPreTests: XCTestCase {
         }
       },
       "<pre>\n\nabc</pre>"
+    )
+    XCTAssertEqual(
+      renderHTML {
+        pre {
+          DOM.Element(ns: .html, tag: "bad name")
+          "\nx"
+        }
+      },
+      "<pre>\n\nx</pre>"
+    )
+    XCTAssertEqual(
+      renderHTML {
+        pre {
+          DOM.DocumentFragment([DOM.Element(ns: .html, tag: "1item")])
+          "\nx"
+        }
+      },
+      "<pre>\n\nx</pre>"
     )
     XCTAssertEqual(
       renderHTML {

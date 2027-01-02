@@ -57,14 +57,14 @@ public struct SVGBuilder {
   /// Helper for generating raw SVG strings.
   public static func render(@SVGBuilder _ content: () -> [DOM.Node]) -> String {
     let items = content()
-    var result = ""
+    var out = StringBuffer()
     for (index, item) in items.enumerated() {
-      result = "\(result)\(item.render(indent: 0))"
-      if index < items.count - 1 {
-        result = "\(result)\n"
+      if index > 0 {
+        out.append("\n")
       }
+      out.append(item.render(indent: 0))
     }
-    return result
+    return out.build()
   }
 }
 

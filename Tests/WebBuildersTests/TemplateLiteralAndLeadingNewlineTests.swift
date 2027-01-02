@@ -18,6 +18,23 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
       mixed,
       #"<script>const s = "<\/script>"; const ok = 0< /script/.test("script"); // <\!--</script>"#
     )
+
+    // Longer tag-like prefixes without a valid HTML script end-tag delimiter remain untouched.
+    let rawScripture = script(#"const s = String.raw`</scripture>`; const u = String.raw`</SCRIPTED>`;"#).render()
+    XCTAssertEqual(
+      rawScripture,
+      #"<script>const s = String.raw`</scripture>`; const u = String.raw`</SCRIPTED>`;</script>"#
+    )
+    XCTAssertEqual(
+      script(#"const a = "</script_extra>"; const b = "</script]";"#).render(),
+      #"<script>const a = "</script_extra>"; const b = "</script]";</script>"#
+    )
+
+    // All valid HTML script end-tag delimiters (>, /, space, tab, LF, CR, FF) are neutralized.
+    for delim in [">", "/", " ", "\t", "\n", "\r", "\u{0C}"] {
+      let rendered = script("const s = `</ScRiPt\(delim)x`;").render()
+      XCTAssertEqual(rendered, "<script>const s = `<\\/ScRiPt\(delim)x`;</script>")
+    }
   }
 
   // MARK: - JSExpression.templateLiteral placeholder resolution across `$`
@@ -64,10 +81,10 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
       XCTAssertEqual(lf.render(), "<\(tag)>\n\nx</\(tag)>", "LF mismatch for <\(tag)>")
 
       let crlf = DOM.Element(ns: .html, tag: tag, children: [DOM.Text("\r\nx")])
-      XCTAssertEqual(crlf.render(), "<\(tag)>\n\r\nx</\(tag)>", "CRLF mismatch for <\(tag)>")
+      XCTAssertEqual(crlf.render(), "<\(tag)>&#13;\nx</\(tag)>", "CRLF mismatch for <\(tag)>")
 
       let cr = DOM.Element(ns: .html, tag: tag, children: [DOM.Text("\rx")])
-      XCTAssertEqual(cr.render(), "<\(tag)>\n\rx</\(tag)>", "CR mismatch for <\(tag)>")
+      XCTAssertEqual(cr.render(), "<\(tag)>&#13;x</\(tag)>", "CR mismatch for <\(tag)>")
 
       let noLead = DOM.Element(ns: .html, tag: tag, children: [DOM.Text("x\ny")])
       XCTAssertEqual(noLead.render(), "<\(tag)>x\ny</\(tag)>", "Non-leading mismatch for <\(tag)>")
@@ -89,7 +106,7 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
     DOM.prettyHTML = true
     defer { DOM.prettyHTML = previous }
 
-    for tag in ["PRE", "TEXTAREA", "LISTING"] {
+    for tag in ["PRE", "LISTING"] {
       let element = DOM.Element(
         ns: .html,
         tag: tag,
@@ -98,6 +115,13 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
       )
       XCTAssertEqual(element.render(), "<\(tag)><span>a</span></\(tag)>")
     }
+    let textareaPretty = DOM.Element(
+      ns: .html,
+      tag: "TEXTAREA",
+      children: [DOM.Text("a"), DOM.Text("b")],
+      inline: false
+    )
+    XCTAssertEqual(textareaPretty.render(), "<TEXTAREA>ab</TEXTAREA>")
   }
 
   func testStartsWithNewlineInspectsLiveHydratedTextAndFragmentChildren() {
@@ -115,7 +139,7 @@ final class TemplateLiteralAndLeadingNewlineTests: XCTestCase {
     }
 
     XCTAssertTrue(DOM.Element.startsWithNewline([liveNewlineText], textContent: resolveText))
-    XCTAssertTrue(DOM.Element.startsWithNewline([DOM.Text(id: 43)], textContent: resolveText))
+    XCTAssertFalse(DOM.Element.startsWithNewline([DOM.Text(id: 43)], textContent: resolveText))
     XCTAssertFalse(DOM.Element.startsWithNewline([DOM.Text(id: 45)], textContent: resolveText))
 
     // Empty live text node followed by a live newline text node still detects leading newline.

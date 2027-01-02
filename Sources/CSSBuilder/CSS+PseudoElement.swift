@@ -157,10 +157,10 @@ extension CSS {
         self = .marker
       } else if stringEquals(rawValue, "::backdrop") {
         self = .backdrop
-      } else if stringStartsWith(rawValue, "::highlight("), stringEndsWith(rawValue, ")") {
-        let name = stringRemoveSuffix(stringRemovePrefix(rawValue, "::highlight("), ")")
-        guard !stringIsEmpty(stringTrim(name)) else { return nil }
-        self = .highlight(name)
+      } else if let arg = extractBalancedFunctionalArgument(rawValue, prefix: "::highlight(") {
+        let trimmed = CSSOM.trimASCIIWhitespace(arg)
+        guard !stringIsEmpty(trimmed) else { return nil }
+        self = .highlight(decodeCSSIdent(trimmed))
       } else if stringEquals(rawValue, "::-webkit-details-marker") {
         self = .webkitDetailsMarker
       } else if stringEquals(rawValue, "::-webkit-search-cancel-button") {

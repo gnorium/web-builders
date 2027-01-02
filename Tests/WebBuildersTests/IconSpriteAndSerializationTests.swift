@@ -235,4 +235,38 @@ final class IconSpriteAndSerializationTests: XCTestCase {
     XCTAssertEqual(occurrenceCount(of: "<symbol id=\"\(id)\"", in: pretty), 1)
     XCTAssertEqual(occurrenceCount(of: "<use href=\"#\(id)\"></use>", in: pretty), 50)
   }
+
+  // MARK: - Iterative Deep Tree & Deep SVG Group Serialization
+
+  func testDeeplyNestedCompactHTMLAndSpritableSVGGroupsRenderWithoutStackExhaustion() {
+    let htmlDepth = 50_000
+    var current: DOM.Element = span("leaf")
+    for _ in 0..<htmlDepth {
+      current = DOM.Element(ns: .html, tag: "div", children: [current])
+    }
+    let renderedHTML = current.render()
+    XCTAssertTrue(renderedHTML.hasPrefix("<div><div>"))
+    XCTAssertTrue(renderedHTML.hasSuffix("</div></div>"))
+    XCTAssertEqual(occurrenceCount(of: "<div>", in: renderedHTML), htmlDepth)
+    XCTAssertEqual(occurrenceCount(of: "</div>", in: renderedHTML), htmlDepth)
+    XCTAssertTrue(renderedHTML.contains("<span>leaf</span>"))
+
+    let svgDepth = 20_000
+    var groupNode: DOM.Element = path().d("M 0,0 L 10,10")
+    for _ in 0..<svgDepth {
+      groupNode = DOM.Element(ns: .svg, tag: "g", children: [groupNode])
+    }
+    let deepIcon = DOM.Element(
+      ns: .svg,
+      tag: "svg",
+      attributes: [("class", "deep-icon-view"), ("viewBox", "0 0 10 10")],
+      children: [groupNode]
+    )
+    let renderedSVG = deepIcon.render()
+    XCTAssertTrue(renderedSVG.contains("class=\"icon-sprite\""))
+    XCTAssertTrue(renderedSVG.contains("<use href=\"#i"))
+    XCTAssertEqual(occurrenceCount(of: "<g>", in: renderedSVG), svgDepth)
+    XCTAssertEqual(occurrenceCount(of: "</g>", in: renderedSVG), svgDepth)
+    XCTAssertTrue(renderedSVG.contains("<path d=\"M 0,0 L 10,10\"></path>"))
+  }
 }

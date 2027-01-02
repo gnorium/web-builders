@@ -39,20 +39,10 @@ extension XML {
       self.namespace = namespace
     }
 
-    public init(
-      validatingRoot root: XML.Element,
-      declaration: String = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-      namespace: String? = nil
-    ) throws {
-      guard Self.isValidRootElement(root) else {
-        throw XMLValidationError.invalidRootNode
-      }
-      self.root = root
-      self.declaration = declaration
-      self.namespace = namespace
-    }
-
-    public func render() -> String {
+    private static func extraRootAttributes(
+      for root: XML.Element,
+      namespace: String?
+    ) -> [(String, String)] {
       var hasRootXMLNS = false
       for (key, _) in root.attributes {
         if stringEquals(key, "xmlns") {
@@ -60,22 +50,67 @@ extension XML {
           break
         }
       }
-      let extra: [(String, String)]
       if let ns = namespace, !hasRootXMLNS {
-        extra = [("xmlns", ns)]
-      } else {
-        extra = []
+        return [("xmlns", ns)]
       }
-      var lines: [String] = []
-      if !stringIsEmpty(declaration) { lines.append(declaration) }
-      lines.append(
-        root.render(
-          indent: 0,
-          extraAttributes: extra,
-          namespaceBindings: XML.Element.baseNamespaceBindings
+      return []
+    }
+
+    public init(
+      validatingRoot root: XML.Element,
+      declaration: String = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+      namespace: String? = nil
+    ) throws {
+      guard !(root is XML.Text) && !(root is XML.Comment) else {
+        throw XMLValidationError.invalidRootNode
+      }
+      let extra = Self.extraRootAttributes(for: root, namespace: namespace)
+      var stack: [(element: XML.Element, extraAttributes: [(String, String)], inheritedNamespaces: [(String, String)])] = [
+        (root, extra, XML.Element.baseNamespaceBindings)
+      ]
+      while let frame = stack.popLast() {
+        let el = frame.element
+        if el is XML.Text || el is XML.Comment {
+          continue
+        }
+        let attrs = frame.extraAttributes.isEmpty
+          ? el.attributes
+          : el.attributes + frame.extraAttributes
+        let bindings = try XML.Element.validateElementAndAttributes(
+          name: el.name,
+          attributes: attrs,
+          inheritedNamespaces: frame.inheritedNamespaces
         )
+        var childIdx = el.children.count - 1
+        while childIdx >= 0 {
+          let child = el.children[childIdx]
+          if !(child is XML.Text) && !(child is XML.Comment) {
+            stack.append((child, [], bindings))
+          }
+          childIdx -= 1
+        }
+      }
+      self.root = root
+      self.declaration = declaration
+      self.namespace = namespace
+    }
+
+    public func render() -> String {
+      let extra = Self.extraRootAttributes(for: root, namespace: namespace)
+      var out = StringBuffer()
+      if !stringIsEmpty(declaration) {
+        out.append(declaration)
+        out.append("\n")
+      }
+      root.appendRendered(
+        to: &out,
+        indent: 0,
+        extraAttributes: extra,
+        compact: false,
+        preserveSpace: false,
+        namespaceBindings: XML.Element.baseNamespaceBindings
       )
-      return stringJoin(lines, separator: "\n")
+      return out.build()
     }
   }
 }

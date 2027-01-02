@@ -2580,14 +2580,14 @@ public func outlineOffset(_ value: CSS.Length) -> CSS.Property {
 // MARK: - Animation
 // animation = <single-animation>#
 public func animation(_ animations: CSS.SingleAnimation...) -> CSS.Property {
-  var results = ""
-  for (index, a) in animations.enumerated() {
-    results = "\(results)\(a.value)"
-    if index < animations.count - 1 {
-      results = "\(results), "
+  var buffer = StringBuffer()
+  for index in 0..<animations.count {
+    if index > 0 {
+      buffer.append(", ")
     }
+    buffer.append(animations[index].value)
   }
-  return CSS.Property("animation", results)
+  return CSS.Property("animation", buffer.build())
 }
 
 public func animation(_ value: String) -> CSS.Property {

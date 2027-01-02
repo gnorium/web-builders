@@ -25,14 +25,14 @@ extension SVG.SVGPathElement {
   }
 
   public func d(_ commands: [SVG.Path.Definition.Command]) -> Self {
-    var value = ""
+    var out = StringBuffer()
     for (index, cmd) in commands.enumerated() {
-      value = "\(value)\(cmd.pathString)"
-      if index < commands.count - 1 {
-        value = "\(value) "
+      if index > 0 {
+        out.append(" ")
       }
+      out.append(cmd.pathString)
     }
-    return addingAttribute("d", value)
+    return addingAttribute("d", out.build())
   }
 
   public func pathLength(_ value: Double) -> Self {

@@ -57,27 +57,128 @@ extension CSSOM {
     }
   }
 
-  /// Appends `text` with every non-empty line indented by two spaces into `buffer`
-  /// in a single pass. Preserves the no-trailing-newline contract so dedup splits
-  /// on "\n\n" remain intact.
+  /// Appends `text` with every non-empty syntactic line indented by two spaces
+  /// into `buffer` in a single pass, preserving backslash-continued CSS string
+  /// lines and escape-terminated newlines verbatim so string values are never
+  /// altered. Preserves the no-trailing-newline contract so dedup splits on
+  /// "\n\n" remain intact.
   static func appendIndentedLines(_ text: String, to buffer: inout [UInt8]) {
     let bytes = Array(text.utf8)
-    var lineStart = 0
     var i = 0
-    var first = true
-    while i <= bytes.count {
-      if i == bytes.count || bytes[i] == 0x0A {
-        if !first {
-          buffer.append(0x0A)
-        }
-        first = false
-        if i > lineStart {
+    var atLineStart = true
+    var quote: UInt8 = 0
+    var inComment = false
+    var continuedAcrossNewline = false
+
+    @inline(__always)
+    func maybeIndentLine() {
+      if atLineStart {
+        if quote == 0 && !continuedAcrossNewline {
           buffer.append(0x20)
           buffer.append(0x20)
-          buffer.append(contentsOf: bytes[lineStart..<i])
         }
-        lineStart = i + 1
+        atLineStart = false
+        continuedAcrossNewline = false
       }
+    }
+
+    while i < bytes.count {
+      let b = bytes[i]
+      if b == 0x0A {
+        buffer.append(0x0A)
+        if quote != 0 {
+          // An unescaped LF terminates a CSS string token (bad-string).
+          quote = 0
+        }
+        atLineStart = true
+        continuedAcrossNewline = false
+        i += 1
+        continue
+      }
+
+      maybeIndentLine()
+
+      if inComment {
+        buffer.append(b)
+        if b == 0x2A && i + 1 < bytes.count && bytes[i + 1] == 0x2F {
+          buffer.append(0x2F)
+          inComment = false
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
+
+      if quote != 0 {
+        if b == 0x5C {
+          if i + 1 < bytes.count {
+            let next = bytes[i + 1]
+            if next == 0x0A {
+              buffer.append(0x5C)
+              buffer.append(0x0A)
+              atLineStart = true
+              continuedAcrossNewline = true
+              i += 2
+              continue
+            }
+            if next == 0x0D && i + 2 < bytes.count && bytes[i + 2] == 0x0A {
+              buffer.append(0x5C)
+              buffer.append(0x0D)
+              buffer.append(0x0A)
+              atLineStart = true
+              continuedAcrossNewline = true
+              i += 3
+              continue
+            }
+            if next == 0x0D || next == 0x0C {
+              buffer.append(0x5C)
+              buffer.append(next)
+              i += 2
+              continue
+            }
+            let escEnd = CSSOM.advanceCSSEscape(bytes, from: i)
+            buffer.append(contentsOf: bytes[i..<escEnd])
+            if escEnd > i && bytes[escEnd - 1] == 0x0A {
+              atLineStart = true
+              continuedAcrossNewline = true
+            }
+            i = escEnd
+            continue
+          }
+          buffer.append(0x5C)
+          i += 1
+          continue
+        }
+        buffer.append(b)
+        if b == quote {
+          quote = 0
+        }
+        i += 1
+        continue
+      }
+
+      if b == 0x2F && i + 1 < bytes.count && bytes[i + 1] == 0x2A {
+        inComment = true
+        buffer.append(0x2F)
+        buffer.append(0x2A)
+        i += 2
+        continue
+      }
+      if b == 0x5C {
+        let escEnd = CSSOM.advanceCSSEscape(bytes, from: i)
+        buffer.append(contentsOf: bytes[i..<escEnd])
+        if escEnd > i && bytes[escEnd - 1] == 0x0A {
+          atLineStart = true
+          continuedAcrossNewline = true
+        }
+        i = escEnd
+        continue
+      }
+      if b == 0x22 || b == 0x27 {
+        quote = b
+      }
+      buffer.append(b)
       i += 1
     }
   }

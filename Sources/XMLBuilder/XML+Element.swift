@@ -6,6 +6,8 @@ public enum XMLValidationError: Error, Sendable, Equatable {
   case invalidAttributeName(String)
   case duplicateAttributeName(String)
   case duplicateExpandedAttributeName(namespaceURI: String, localName: String)
+  case unboundNamespacePrefix(String)
+  case invalidNamespaceDeclaration(prefix: String, uri: String)
   case invalidRootNode
   case invalidXHTMLFragment(String)
 
@@ -22,6 +24,13 @@ public enum XMLValidationError: Error, Sendable, Equatable {
       .duplicateExpandedAttributeName(let bURI, let bLocal)
     ):
       return stringEquals(aURI, bURI) && stringEquals(aLocal, bLocal)
+    case (.unboundNamespacePrefix(let a), .unboundNamespacePrefix(let b)):
+      return stringEquals(a, b)
+    case (
+      .invalidNamespaceDeclaration(let aPrefix, let aURI),
+      .invalidNamespaceDeclaration(let bPrefix, let bURI)
+    ):
+      return stringEquals(aPrefix, bPrefix) && stringEquals(aURI, bURI)
     case (.invalidRootNode, .invalidRootNode):
       return true
     case (.invalidXHTMLFragment(let a), .invalidXHTMLFragment(let b)):
@@ -36,8 +45,8 @@ extension XML {
   /// A single XML element node.
   public class Element: XMLElementBuildable {
     public static let maxIndentDepth = 512
-    private static let xmlNamespaceURI = "http://www.w3.org/XML/1998/namespace"
-    private static let xmlnsNamespaceURI = "http://www.w3.org/2000/xmlns/"
+    package static let xmlNamespaceURI = "http://www.w3.org/XML/1998/namespace"
+    package static let xmlnsNamespaceURI = "http://www.w3.org/2000/xmlns/"
     private static let svgNamespaceURI = "http://www.w3.org/2000/svg"
     package static let baseNamespaceBindings: [(String, String)] = [("xml", xmlNamespaceURI)]
 
@@ -45,6 +54,7 @@ extension XML {
     public private(set) var attributes: [(String, String)]
     public var children: [XML.Element]
     public var text: String?
+    package var compactContent: Bool = false
 
     init(specialNodeText: String?) {
       self.name = ""
@@ -84,10 +94,11 @@ extension XML {
       text: String? = nil,
       inheritedNamespaces: [(String, String)]
     ) throws {
-      guard Self.isValidName(name) else {
-        throw XMLValidationError.invalidElementName(name)
-      }
-      try Self.validateAttributes(attributes, inheritedNamespaces: inheritedNamespaces)
+      try Self.validateElementAndAttributes(
+        name: name,
+        attributes: attributes,
+        inheritedNamespaces: inheritedNamespaces
+      )
       self.init(name: name, attributes: attributes, text: text)
     }
 
@@ -102,8 +113,13 @@ extension XML {
 
     @discardableResult
     public func addingAttribute(validating key: String, _ value: String) throws -> Self {
-      guard Self.isValidName(key) else {
+      guard let (prefix, localName) = Self.parseQName(key) else {
         throw XMLValidationError.invalidAttributeName(key)
+      }
+      if stringEquals(key, "xmlns") {
+        try Self.validateNamespaceDeclaration(prefix: "", uri: value)
+      } else if stringEquals(prefix, "xmlns") {
+        try Self.validateNamespaceDeclaration(prefix: localName, uri: value)
       }
       return addingAttribute(key, value)
     }
@@ -147,6 +163,14 @@ extension XML {
       )
     }
 
+    public static func isValidXML10Scalar(_ scalar: Unicode.Scalar) -> Bool {
+      let v = scalar.value
+      return v == 0x09 || v == 0x0A || v == 0x0D
+        || (v >= 0x20 && v <= 0xD7FF)
+        || (v >= 0xE000 && v <= 0xFFFD)
+        || (v >= 0x10000 && v <= 0x10FFFF)
+    }
+
     public static func isValidName(_ name: String) -> Bool {
       let scalars = name.unicodeScalars
       guard let first = scalars.first, isNameStartScalar(first) else { return false }
@@ -164,6 +188,34 @@ extension XML {
         if b == 0x3A { return false }
       }
       return isValidName(name)
+    }
+
+    public static func isValidQName(_ name: String) -> Bool {
+      if case .some = parseQName(name) { return true }
+      return false
+    }
+
+    package static func parseQName(_ name: String) -> (prefix: String, localName: String)? {
+      let bytes = Array(name.utf8)
+      guard !bytes.isEmpty else { return nil }
+      var colonIndex = -1
+      var i = 0
+      while i < bytes.count {
+        if bytes[i] == 0x3A {
+          if colonIndex >= 0 { return nil }
+          colonIndex = i
+        }
+        i += 1
+      }
+      if colonIndex < 0 {
+        guard isValidNCName(name) else { return nil }
+        return ("", name)
+      }
+      guard colonIndex > 0 && colonIndex + 1 < bytes.count else { return nil }
+      let prefix = String(decoding: bytes[0..<colonIndex], as: UTF8.self)
+      let localName = String(decoding: bytes[(colonIndex + 1)..<bytes.count], as: UTF8.self)
+      guard isValidNCName(prefix) && isValidNCName(localName) else { return nil }
+      return (prefix, localName)
     }
 
     private static func isNameStartScalar(_ scalar: Unicode.Scalar) -> Bool {
@@ -220,19 +272,42 @@ extension XML {
       return clamped >= maxIndentDepth ? maxIndentDepth : clamped + 1
     }
 
-    static func splitQName(_ name: String) -> (prefix: String, localName: String) {
-      let bytes = Array(name.utf8)
-      var i = 0
-      while i < bytes.count {
-        if bytes[i] == 0x3A {
-          return (
-            String(decoding: bytes[0..<i], as: UTF8.self),
-            String(decoding: bytes[(i + 1)..<bytes.count], as: UTF8.self)
-          )
-        }
-        i += 1
+    static func appendIndent(_ indent: Int, to out: inout StringBuffer) {
+      let clamped = normalizedIndent(indent)
+      guard clamped > 0 else { return }
+      var remaining = clamped
+      while remaining >= 8 {
+        out.append("                ")
+        remaining -= 8
       }
-      return ("", name)
+      while remaining > 0 {
+        out.append("  ")
+        remaining -= 1
+      }
+    }
+
+    package static func validateNamespaceDeclaration(prefix: String, uri: String) throws {
+      if stringIsEmpty(prefix) {
+        if stringEquals(uri, xmlNamespaceURI) || stringEquals(uri, xmlnsNamespaceURI) {
+          throw XMLValidationError.invalidNamespaceDeclaration(prefix: "", uri: uri)
+        }
+        return
+      }
+      if stringEquals(prefix, "xmlns") {
+        throw XMLValidationError.invalidNamespaceDeclaration(prefix: prefix, uri: uri)
+      }
+      if stringEquals(prefix, "xml") {
+        if !stringEquals(uri, xmlNamespaceURI) {
+          throw XMLValidationError.invalidNamespaceDeclaration(prefix: prefix, uri: uri)
+        }
+        return
+      }
+      if stringIsEmpty(uri)
+        || stringEquals(uri, xmlNamespaceURI)
+        || stringEquals(uri, xmlnsNamespaceURI)
+      {
+        throw XMLValidationError.invalidNamespaceDeclaration(prefix: prefix, uri: uri)
+      }
     }
 
     package static func extendingNamespaceBindings(
@@ -244,18 +319,20 @@ extension XML {
         if stringEquals(key, "xmlns") {
           bindings.removeAll { stringEquals($0.0, "") }
           bindings.append(("", value))
-        } else if stringStartsWith(key, "xmlns:") {
-          let (_, prefix) = splitQName(key)
-          if !stringIsEmpty(prefix) {
-            bindings.removeAll { stringEquals($0.0, prefix) }
-            bindings.append((prefix, value))
+        } else if stringStartsWith(key, "xmlns:"),
+          let (prefix, local) = parseQName(key),
+          stringEquals(prefix, "xmlns")
+        {
+          if !stringEquals(local, "xml") && !stringEquals(local, "xmlns") {
+            bindings.removeAll { stringEquals($0.0, local) }
+            bindings.append((local, value))
           }
         }
       }
       return bindings
     }
 
-    static func resolveNamespace(prefix: String, in bindings: [(String, String)]) -> String? {
+    package static func resolveNamespace(prefix: String, in bindings: [(String, String)]) -> String? {
       var i = bindings.count - 1
       while i >= 0 {
         if stringEquals(bindings[i].0, prefix) {
@@ -266,16 +343,22 @@ extension XML {
       return nil
     }
 
-    package static func validateAttributes(
+    @discardableResult
+    package static func validateAttributesAndExtendBindings(
       _ attributes: [(String, String)],
       inheritedNamespaces: [(String, String)]
-    ) throws {
+    ) throws -> [(String, String)] {
+      var parsedKeys: [(prefix: String, localName: String)] = []
+      parsedKeys.reserveCapacity(attributes.count)
       for (key, _) in attributes {
-        guard isValidName(key) else {
+        guard let parsed = parseQName(key) else {
           throw XMLValidationError.invalidAttributeName(key)
         }
+        parsedKeys.append(parsed)
       }
+
       var seenRaw: [[UInt8]] = []
+      seenRaw.reserveCapacity(attributes.count)
       for (key, _) in attributes {
         let keyBytes = Array(key.utf8)
         if seenRaw.contains(where: { $0 == keyBytes }) {
@@ -283,22 +366,30 @@ extension XML {
         }
         seenRaw.append(keyBytes)
       }
+
+      for idx in 0..<attributes.count {
+        let (key, value) = attributes[idx]
+        let (prefix, localName) = parsedKeys[idx]
+        if stringEquals(key, "xmlns") {
+          try validateNamespaceDeclaration(prefix: "", uri: value)
+        } else if stringEquals(prefix, "xmlns") {
+          try validateNamespaceDeclaration(prefix: localName, uri: value)
+        }
+      }
+
       let bindings = extendingNamespaceBindings(inheritedNamespaces, with: attributes)
+
       var seenExpanded: [([UInt8], [UInt8])] = []
-      for (key, _) in attributes {
-        if stringEquals(key, "xmlns") || stringStartsWith(key, "xmlns:") {
+      for idx in 0..<attributes.count {
+        let (key, _) = attributes[idx]
+        let (prefix, localName) = parsedKeys[idx]
+        if stringEquals(key, "xmlns") || stringEquals(prefix, "xmlns") {
           continue
         }
-        let (prefix, localName) = splitQName(key)
-        let uri: String
-        if stringIsEmpty(prefix) {
-          uri = ""
-        } else if let resolved = resolveNamespace(prefix: prefix, in: bindings) {
-          uri = resolved
-        } else {
-          uri = ""
-        }
-        if !stringIsEmpty(uri) {
+        if !stringIsEmpty(prefix) {
+          guard let uri = resolveNamespace(prefix: prefix, in: bindings) else {
+            throw XMLValidationError.unboundNamespacePrefix(prefix)
+          }
           let expanded = (Array(uri.utf8), Array(localName.utf8))
           if seenExpanded.contains(where: { $0.0 == expanded.0 && $0.1 == expanded.1 }) {
             throw XMLValidationError.duplicateExpandedAttributeName(
@@ -307,6 +398,38 @@ extension XML {
           seenExpanded.append(expanded)
         }
       }
+      return bindings
+    }
+
+    package static func validateAttributes(
+      _ attributes: [(String, String)],
+      inheritedNamespaces: [(String, String)]
+    ) throws {
+      _ = try validateAttributesAndExtendBindings(
+        attributes,
+        inheritedNamespaces: inheritedNamespaces
+      )
+    }
+
+    @discardableResult
+    package static func validateElementAndAttributes(
+      name: String,
+      attributes: [(String, String)],
+      inheritedNamespaces: [(String, String)]
+    ) throws -> [(String, String)] {
+      guard let (elemPrefix, _) = parseQName(name), !stringEquals(elemPrefix, "xmlns") else {
+        throw XMLValidationError.invalidElementName(name)
+      }
+      let bindings = try validateAttributesAndExtendBindings(
+        attributes,
+        inheritedNamespaces: inheritedNamespaces
+      )
+      if !stringIsEmpty(elemPrefix) {
+        guard let _ = resolveNamespace(prefix: elemPrefix, in: bindings) else {
+          throw XMLValidationError.unboundNamespacePrefix(elemPrefix)
+        }
+      }
+      return bindings
     }
 
     package static func deduplicatedAttributes(
@@ -314,7 +437,7 @@ extension XML {
       extraAttributes: [(String, String)],
       inheritedNamespaces: [(String, String)]
     ) -> [(String, String)] {
-      let combined = attributes + extraAttributes
+      let combined = extraAttributes.isEmpty ? attributes : attributes + extraAttributes
       guard combined.count > 1 else { return combined }
 
       // Step 1: Collapse raw duplicate attribute names (including xmlns declarations),
@@ -345,19 +468,12 @@ extension XML {
       idx = rawDedup.count - 1
       while idx >= 0 {
         let entry = rawDedup[idx]
-        if stringEquals(entry.0, "xmlns") || stringStartsWith(entry.0, "xmlns:") {
+        if stringEquals(entry.0, "xmlns") {
           expandedDedupReversed.append(entry)
-        } else {
-          let (prefix, localName) = splitQName(entry.0)
-          let uri: String
-          if stringIsEmpty(prefix) {
-            uri = ""
-          } else if let resolved = resolveNamespace(prefix: prefix, in: bindings) {
-            uri = resolved
-          } else {
-            uri = ""
-          }
-          if !stringIsEmpty(uri) {
+        } else if let (prefix, localName) = parseQName(entry.0) {
+          if stringEquals(prefix, "xmlns") || stringIsEmpty(prefix) {
+            expandedDedupReversed.append(entry)
+          } else if let uri = resolveNamespace(prefix: prefix, in: bindings) {
             let expanded = (Array(uri.utf8), Array(localName.utf8))
             if !seenExpanded.contains(where: { $0.0 == expanded.0 && $0.1 == expanded.1 }) {
               seenExpanded.append(expanded)
@@ -366,6 +482,8 @@ extension XML {
           } else {
             expandedDedupReversed.append(entry)
           }
+        } else {
+          expandedDedupReversed.append(entry)
         }
         idx -= 1
       }
@@ -382,8 +500,9 @@ extension XML {
           found = attrValue
           continue
         }
-        let (prefix, localName) = splitQName(attrKey)
-        if !stringIsEmpty(prefix), stringEquals(localName, "space"),
+        if let (prefix, localName) = parseQName(attrKey),
+          !stringIsEmpty(prefix),
+          stringEquals(localName, "space"),
           let uri = resolveNamespace(prefix: prefix, in: bindings),
           stringEquals(uri, xmlNamespaceURI)
         {
@@ -401,6 +520,23 @@ extension XML {
         || stringEquals(localName, "altGlyph")
     }
 
+    private enum RenderFrame {
+      case enter(
+        element: XML.Element,
+        extraAttributes: [(String, String)],
+        indent: Int,
+        compact: Bool,
+        preserveSpace: Bool,
+        namespaceBindings: [(String, String)],
+        prependNewline: Bool
+      )
+      case exit(
+        name: String,
+        indent: Int,
+        appendTrailingNewlineAndIndent: Bool
+      )
+    }
+
     func render(
       indent: Int,
       extraAttributes: [(String, String)],
@@ -408,127 +544,224 @@ extension XML {
       preserveSpace: Bool = false,
       namespaceBindings: [(String, String)] = baseNamespaceBindings
     ) -> String {
-      let ind = compact ? "" : Self.safeIndentPrefix(indent)
-      let effectiveAttributes = Self.deduplicatedAttributes(
-        attributes,
-        extraAttributes: extraAttributes,
-        inheritedNamespaces: namespaceBindings
-      )
-      let currentBindings = Self.extendingNamespaceBindings(
-        namespaceBindings, with: effectiveAttributes)
-      let attrStr = Self.formatAttributes(effectiveAttributes)
-
-      let (elementPrefix, elementLocalName) = Self.splitQName(name)
-      let elementNamespace = Self.resolveNamespace(prefix: elementPrefix, in: currentBindings)
-      let isSVGElement: Bool
-      if let ns = elementNamespace {
-        isSVGElement = stringEquals(ns, Self.svgNamespaceURI)
-      } else {
-        isSVGElement = false
-      }
-
-      var effectivePreserveSpace = preserveSpace
-      if let xmlSpace = Self.latestXMLSpaceValue(
-        in: effectiveAttributes, bindings: currentBindings)
-      {
-        if stringEquals(xmlSpace, "preserve") {
-          effectivePreserveSpace = true
-        } else if stringEquals(xmlSpace, "default") {
-          effectivePreserveSpace = false
-        }
-      }
-
-      let isSVGTextContainer = isSVGElement && Self.isSVGTextContainerLocalName(elementLocalName)
-
-      let hasOwnText: Bool
-      if let t = text, !stringIsEmpty(t) {
-        hasOwnText = true
-      } else {
-        hasOwnText = false
-      }
-      var hasTextChild = false
-      if !compact && !effectivePreserveSpace && !isSVGTextContainer && !hasOwnText {
-        for child in children {
-          if child is XML.Text {
-            hasTextChild = true
-            break
-          }
-        }
-      }
-      if compact || effectivePreserveSpace || isSVGTextContainer || hasOwnText || hasTextChild {
-        var out = StringBuffer()
-        if !compact { out.append(ind) }
-        out.append("<")
-        out.append(name)
-        out.append(attrStr)
-        out.append(">")
-        if let t = text, !stringIsEmpty(t) {
-          out.append(xmlEscape(t))
-        }
-        for child in children {
-          if child is XML.Text || child is XML.Comment {
-            out.append(child.render(indent: 0))
-          } else {
-            out.append(
-              child.render(
-                indent: 0,
-                extraAttributes: [],
-                compact: true,
-                preserveSpace: effectivePreserveSpace,
-                namespaceBindings: currentBindings
-              )
-            )
-          }
-        }
-        out.append("</")
-        out.append(name)
-        out.append(">")
-        return out.build()
-      }
       var out = StringBuffer()
-      out.append(ind)
-      out.append("<")
-      out.append(name)
-      out.append(attrStr)
-      out.append(">")
-      if !children.isEmpty {
-        let childIndent = Self.nextIndent(indent)
-        out.append("\n")
-        for (idx, child) in children.enumerated() {
-          if idx > 0 { out.append("\n") }
-          if child is XML.Text || child is XML.Comment {
-            out.append(child.render(indent: childIndent))
+      appendRendered(
+        to: &out,
+        indent: indent,
+        extraAttributes: extraAttributes,
+        compact: compact,
+        preserveSpace: preserveSpace,
+        namespaceBindings: namespaceBindings
+      )
+      return out.build()
+    }
+
+    func appendRendered(
+      to out: inout StringBuffer,
+      indent: Int,
+      extraAttributes: [(String, String)],
+      compact: Bool,
+      preserveSpace: Bool,
+      namespaceBindings: [(String, String)]
+    ) {
+      var stack: [RenderFrame] = [
+        .enter(
+          element: self,
+          extraAttributes: extraAttributes,
+          indent: indent,
+          compact: compact,
+          preserveSpace: preserveSpace,
+          namespaceBindings: namespaceBindings,
+          prependNewline: false
+        )
+      ]
+
+      while let frame = stack.popLast() {
+        switch frame {
+        case .exit(let closingName, let closingIndent, let appendTrailingNewlineAndIndent):
+          if appendTrailingNewlineAndIndent {
+            out.append("\n")
+            Self.appendIndent(closingIndent, to: &out)
+          }
+          out.append("</")
+          out.append(closingName)
+          out.append(">")
+
+        case .enter(
+          let el,
+          let extra,
+          let currentIndent,
+          let isCompact,
+          let currentPreserveSpace,
+          let currentInheritedBindings,
+          let prependNewline
+        ):
+          if prependNewline {
+            out.append("\n")
+          }
+          if el is XML.Text {
+            if let t = el.text, !stringIsEmpty(t) {
+              if !isCompact { Self.appendIndent(currentIndent, to: &out) }
+              out.append(Self.escape(t))
+            }
+            continue
+          }
+          if el is XML.Comment {
+            if let t = el.text {
+              if !isCompact { Self.appendIndent(currentIndent, to: &out) }
+              out.append("<!--")
+              out.append(XML.Comment.sanitize(t))
+              out.append("-->")
+            }
+            continue
+          }
+
+          let effectiveAttributes: [(String, String)]
+          if extra.isEmpty && el.attributes.count <= 1 {
+            effectiveAttributes = el.attributes
           } else {
-            out.append(
-              child.render(
-                indent: childIndent,
-                extraAttributes: [],
-                compact: false,
-                preserveSpace: effectivePreserveSpace,
-                namespaceBindings: currentBindings
-              )
+            effectiveAttributes = Self.deduplicatedAttributes(
+              el.attributes,
+              extraAttributes: extra,
+              inheritedNamespaces: currentInheritedBindings
             )
           }
+          let currentBindings = Self.extendingNamespaceBindings(
+            currentInheritedBindings,
+            with: effectiveAttributes
+          )
+
+          let isSVGElement: Bool
+          let elementLocalName: String
+          if let (elementPrefix, parsedLocalName) = Self.parseQName(el.name) {
+            elementLocalName = parsedLocalName
+            if let ns = Self.resolveNamespace(prefix: elementPrefix, in: currentBindings) {
+              isSVGElement = stringEquals(ns, Self.svgNamespaceURI)
+            } else {
+              isSVGElement = false
+            }
+          } else {
+            elementLocalName = el.name
+            isSVGElement = false
+          }
+
+          var effectivePreserveSpace = currentPreserveSpace
+          if let xmlSpace = Self.latestXMLSpaceValue(
+            in: effectiveAttributes,
+            bindings: currentBindings
+          ) {
+            if stringEquals(xmlSpace, "preserve") {
+              effectivePreserveSpace = true
+            } else if stringEquals(xmlSpace, "default") {
+              effectivePreserveSpace = false
+            }
+          }
+
+          let isSVGTextContainer =
+            isSVGElement && Self.isSVGTextContainerLocalName(elementLocalName)
+          let hasOwnText: Bool
+          if let t = el.text, !stringIsEmpty(t) {
+            hasOwnText = true
+          } else {
+            hasOwnText = false
+          }
+          var hasTextChild = false
+          if !isCompact && !effectivePreserveSpace && !isSVGTextContainer && !el.compactContent
+            && !hasOwnText
+          {
+            for child in el.children {
+              if child is XML.Text {
+                hasTextChild = true
+                break
+              }
+            }
+          }
+
+          let isCompactBody =
+            isCompact || effectivePreserveSpace || isSVGTextContainer || el.compactContent
+            || hasOwnText || hasTextChild
+
+          if !isCompact { Self.appendIndent(currentIndent, to: &out) }
+          out.append("<")
+          out.append(el.name)
+          Self.appendFormattedAttributes(effectiveAttributes, to: &out)
+          out.append(">")
+
+          if isCompactBody {
+            if let t = el.text, !stringIsEmpty(t) {
+              out.append(Self.escape(t))
+            }
+            if el.children.isEmpty {
+              out.append("</")
+              out.append(el.name)
+              out.append(">")
+            } else {
+              stack.append(
+                .exit(name: el.name, indent: 0, appendTrailingNewlineAndIndent: false)
+              )
+              var childIdx = el.children.count - 1
+              while childIdx >= 0 {
+                stack.append(
+                  .enter(
+                    element: el.children[childIdx],
+                    extraAttributes: [],
+                    indent: 0,
+                    compact: true,
+                    preserveSpace: effectivePreserveSpace,
+                    namespaceBindings: currentBindings,
+                    prependNewline: false
+                  )
+                )
+                childIdx -= 1
+              }
+            }
+          } else if el.children.isEmpty {
+            out.append("</")
+            out.append(el.name)
+            out.append(">")
+          } else {
+            let childIndent = Self.nextIndent(currentIndent)
+            out.append("\n")
+            stack.append(
+              .exit(name: el.name, indent: currentIndent, appendTrailingNewlineAndIndent: true)
+            )
+            var childIdx = el.children.count - 1
+            while childIdx >= 0 {
+              stack.append(
+                .enter(
+                  element: el.children[childIdx],
+                  extraAttributes: [],
+                  indent: childIndent,
+                  compact: false,
+                  preserveSpace: effectivePreserveSpace,
+                  namespaceBindings: currentBindings,
+                  prependNewline: childIdx > 0
+                )
+              )
+              childIdx -= 1
+            }
+          }
         }
-        out.append("\n")
-        out.append(ind)
       }
-      out.append("</")
-      out.append(name)
-      out.append(">")
-      return out.build()
+    }
+
+    private static func appendFormattedAttributes(
+      _ effectiveAttributes: [(String, String)],
+      to out: inout StringBuffer
+    ) {
+      for (key, value) in effectiveAttributes {
+        out.append(" ")
+        out.append(key)
+        out.append("=\"")
+        out.append(XML.Element.escapeAttribute(value))
+        out.append("\"")
+      }
     }
 
     private static func formatAttributes(_ effectiveAttributes: [(String, String)]) -> String {
       guard !effectiveAttributes.isEmpty else { return "" }
       var result = StringBuffer()
-      for (key, value) in effectiveAttributes {
-        result.append(" ")
-        result.append(key)
-        result.append("=\"")
-        result.append(XML.Element.escapeAttribute(value))
-        result.append("\"")
-      }
+      appendFormattedAttributes(effectiveAttributes, to: &result)
       return result.build()
     }
 

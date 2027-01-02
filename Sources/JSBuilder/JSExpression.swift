@@ -34,8 +34,13 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
   case awaitExpression(JSExpression)  // await expr
 
   /// Valid expression-position throw helper lowered to an immediately-invoked arrow function.
+  /// Evaluates the operand in the enclosing scope before passing it to the throwing arrow so
+  /// `await` operands remain valid inside enclosing `async` functions.
   public static func throwValue(_ expr: JSExpression) -> JSExpression {
-    .callExpression(.arrowFunction([], [.`throw`(expr)]), [])
+    .callExpression(
+      .arrowFunction([JSIdentifier("error")], [.`throw`(.identifier("error"))]),
+      [expr]
+    )
   }
 
   public func render() -> JSStatement { .expression(self) }
@@ -119,8 +124,8 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     case .identifier(let name):
       return name
     case .number(let n):
-      if n.isNaN { return "NaN" }
-      if n.isInfinite { return n > 0 ? "Infinity" : "-Infinity" }
+      if n.isNaN { return "(0/0)" }
+      if n.isInfinite { return n > 0 ? "(1/0)" : "(-1/0)" }
       return jsonDoubleToString(n)
     case .string(let s):
       return "\"\(scriptSafeJSON(jsonEscapeString(s)))\""
@@ -128,44 +133,14 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       // First resolve placeholder boundaries against the raw template bytes so
       // static escaping (e.g. `${`) never consumes the prefix of an adjacent placeholder.
       var replacements: [([UInt8], String)] = []
+      replacements.reserveCapacity(interpolations.count)
       for (placeholder, expr) in interpolations {
         let pBytes = Array(placeholder.utf8)
         guard !pBytes.isEmpty else { continue }
         replacements.append((pBytes, "${\(expr.render(indent: clampedIndent))}"))
       }
       let bytes = Array(template.utf8)
-      var matches: [(start: Int, end: Int, replacementIndex: Int)] = []
-      if !replacements.isEmpty {
-        var scan = 0
-        while scan < bytes.count {
-          var matchedIndex = -1
-          var matchedLen = 0
-          for (idx, item) in replacements.enumerated() {
-            let pBytes = item.0
-            if pBytes.count > matchedLen && scan + pBytes.count <= bytes.count {
-              var eq = true
-              var k = 0
-              while k < pBytes.count {
-                if bytes[scan + k] != pBytes[k] {
-                  eq = false
-                  break
-                }
-                k += 1
-              }
-              if eq {
-                matchedIndex = idx
-                matchedLen = pBytes.count
-              }
-            }
-          }
-          if matchedIndex >= 0 {
-            matches.append((scan, scan + matchedLen, matchedIndex))
-            scan += matchedLen
-          } else {
-            scan += 1
-          }
-        }
-      }
+      let matches = findTemplateLiteralMatches(in: bytes, replacements: replacements)
 
       var out: [UInt8] = [0x60]  // '`'
       out.reserveCapacity(bytes.count + 16)
@@ -314,7 +289,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
       let recv = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: dot)
       return dot ? "\(recv).\(prop)" : "\(recv)[\(jsStringLiteral(prop))]"
     case .undefined:
-      return "undefined"
+      return "(void 0)"
     case .methodCall(let obj, let method, let args):
       let dot = isJSIdentifier(method)
       let recv = renderMemberReceiver(obj, indent: clampedIndent, forDotAccess: dot)
@@ -385,7 +360,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
         switch left {
         case .unary, .awaitExpression:
           leftNeedsParens = true
-        case .number(let n) where !n.isNaN && (n < 0 || n.sign == .minus):
+        case .number(let n) where !n.isNaN && !n.isInfinite && (n < 0 || n.sign == .minus):
           leftNeedsParens = true
         default:
           break
@@ -416,7 +391,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
           case .unary(let innerOp, _):
             if stringEquals(innerOp, "-") { needsParens = true }
           case .number(let n):
-            if n < 0 || n.sign == .minus { needsParens = true }
+            if !n.isNaN && !n.isInfinite && (n < 0 || n.sign == .minus) { needsParens = true }
           default:
             break
           }
@@ -581,8 +556,10 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
   private func renderCallCallee(_ callee: JSExpression, indent: Int) -> String {
     let needsParens: Bool
     switch callee {
-    case .object, .objectMultiline, .anonymousFunction, .methodShorthand, .arrowFunction, .new, .number:
+    case .object, .objectMultiline, .anonymousFunction, .methodShorthand, .arrowFunction, .new:
       needsParens = true
+    case .number(let n):
+      needsParens = !n.isNaN && !n.isInfinite
     default:
       needsParens = callee.precedence < 19
     }
@@ -593,7 +570,7 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     let needsParens: Bool
     switch obj {
     case .number(let n):
-      needsParens = forDotAccess || n < 0 || n.sign == .minus
+      needsParens = !n.isNaN && !n.isInfinite && (forDotAccess || n < 0 || n.sign == .minus)
     case .object, .objectMultiline:
       needsParens = true
     default:
@@ -601,6 +578,210 @@ public indirect enum JSExpression: Sendable, JSValue, JSContent {
     }
     return renderWrapped(obj, needsParens: needsParens, indent: indent)
   }
+}
+
+private struct TemplateLiteralPattern {
+  let bytes: [UInt8]
+  let replacementIndex: Int
+}
+
+private struct ReversedTrieNode {
+  var edges: [(byte: UInt8, next: Int)] = []
+  var fail: Int = 0
+  var longestEndPattern: Int = -1
+}
+
+private func findTrieEdge(in edges: [(byte: UInt8, next: Int)], byte: UInt8) -> Int? {
+  var lo = 0
+  var hi = edges.count - 1
+  while lo <= hi {
+    let mid = lo + (hi - lo) / 2
+    let candidate = edges[mid].byte
+    if candidate == byte {
+      return edges[mid].next
+    } else if candidate < byte {
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return nil
+}
+
+private func insertTrieEdge(into edges: inout [(byte: UInt8, next: Int)], byte: UInt8, next: Int) {
+  var lo = 0
+  var hi = edges.count
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2
+    if edges[mid].byte < byte {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  edges.insert((byte: byte, next: next), at: lo)
+}
+
+/// Finds non-overlapping leftmost-longest placeholder matches in O(N + M) time,
+/// breaking equal-length ties by smallest `replacementIndex` (first-listed).
+private func findTemplateLiteralMatches(
+  in bytes: [UInt8],
+  replacements: [([UInt8], String)]
+) -> [(start: Int, end: Int, replacementIndex: Int)] {
+  guard !bytes.isEmpty && !replacements.isEmpty else { return [] }
+
+  var active: [TemplateLiteralPattern] = []
+  active.reserveCapacity(replacements.count)
+  for (idx, item) in replacements.enumerated() {
+    let pBytes = item.0
+    if !pBytes.isEmpty && pBytes.count <= bytes.count {
+      active.append(TemplateLiteralPattern(bytes: pBytes, replacementIndex: idx))
+    }
+  }
+  guard !active.isEmpty else { return [] }
+
+  // Single-pattern fast path: Knuth-Morris-Pratt in O(N + M) time and O(M) space.
+  if active.count == 1 {
+    let pattern = active[0].bytes
+    let replacementIndex = active[0].replacementIndex
+    let m = pattern.count
+    var lps = Array(repeating: 0, count: m)
+    var prefixLen = 0
+    var pIdx = 1
+    while pIdx < m {
+      if pattern[pIdx] == pattern[prefixLen] {
+        prefixLen += 1
+        lps[pIdx] = prefixLen
+        pIdx += 1
+      } else if prefixLen > 0 {
+        prefixLen = lps[prefixLen - 1]
+      } else {
+        lps[pIdx] = 0
+        pIdx += 1
+      }
+    }
+
+    var matches: [(start: Int, end: Int, replacementIndex: Int)] = []
+    var j = 0
+    var i = 0
+    while i < bytes.count {
+      if bytes[i] == pattern[j] {
+        i += 1
+        j += 1
+        if j == m {
+          matches.append((i - m, i, replacementIndex))
+          j = 0
+        }
+      } else if j > 0 {
+        j = lps[j - 1]
+      } else {
+        i += 1
+      }
+    }
+    return matches
+  }
+
+  // Multi-pattern path: Aho-Corasick over reversed patterns on the reversed input
+  // yields the exact longest matching pattern starting at each index in O(N + M),
+  // followed by a single linear leftmost-greedy forward selection pass.
+  var nodes: [ReversedTrieNode] = [ReversedTrieNode()]
+  var rootTransitions = Array(repeating: 0, count: 256)
+
+  for pattern in active {
+    let pBytes = pattern.bytes
+    var curr = 0
+    var k = pBytes.count - 1
+    while k >= 0 {
+      let b = pBytes[k]
+      if let next = findTrieEdge(in: nodes[curr].edges, byte: b) {
+        curr = next
+      } else {
+        let newState = nodes.count
+        nodes.append(ReversedTrieNode())
+        insertTrieEdge(into: &nodes[curr].edges, byte: b, next: newState)
+        if curr == 0 {
+          rootTransitions[Int(b)] = newState
+        }
+        curr = newState
+      }
+      k -= 1
+    }
+    // Preserve first-listed tie ordering for identical placeholders.
+    if nodes[curr].longestEndPattern < 0 {
+      nodes[curr].longestEndPattern = pattern.replacementIndex
+    }
+  }
+
+  var queue: [Int] = []
+  queue.reserveCapacity(nodes.count)
+  for edge in nodes[0].edges {
+    nodes[edge.next].fail = 0
+    queue.append(edge.next)
+  }
+
+  var qHead = 0
+  while qHead < queue.count {
+    let u = queue[qHead]
+    qHead += 1
+    let uFail = nodes[u].fail
+    if nodes[u].longestEndPattern < 0 {
+      nodes[u].longestEndPattern = nodes[uFail].longestEndPattern
+    }
+    let uEdges = nodes[u].edges
+    for edge in uEdges {
+      let b = edge.byte
+      let v = edge.next
+      var f = uFail
+      var foundFail = false
+      while f != 0 {
+        if let fNext = findTrieEdge(in: nodes[f].edges, byte: b) {
+          nodes[v].fail = fNext
+          foundFail = true
+          break
+        }
+        f = nodes[f].fail
+      }
+      if !foundFail {
+        nodes[v].fail = rootTransitions[Int(b)]
+      }
+      queue.append(v)
+    }
+  }
+
+  var bestAtStart = Array(repeating: -1, count: bytes.count)
+  var state = 0
+  var i = bytes.count - 1
+  while i >= 0 {
+    let b = bytes[i]
+    var advanced = false
+    while state != 0 {
+      if let next = findTrieEdge(in: nodes[state].edges, byte: b) {
+        state = next
+        advanced = true
+        break
+      }
+      state = nodes[state].fail
+    }
+    if !advanced {
+      state = rootTransitions[Int(b)]
+    }
+    bestAtStart[i] = nodes[state].longestEndPattern
+    i -= 1
+  }
+
+  var matches: [(start: Int, end: Int, replacementIndex: Int)] = []
+  var scan = 0
+  while scan < bytes.count {
+    let patIdx = bestAtStart[scan]
+    if patIdx >= 0 {
+      let len = replacements[patIdx].0.count
+      matches.append((scan, scan + len, patIdx))
+      scan += len
+    } else {
+      scan += 1
+    }
+  }
+  return matches
 }
 
 private let maxJSIndentDepth = 512

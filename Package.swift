@@ -197,7 +197,7 @@ let package = Package(
       name: "WebBuildersTests",
       dependencies: [
         "ALTOBuilder", "DOMBuilder", "HTMLBuilder", "CSSBuilder", "CSSOMBuilder", "JSBuilder",
-        "SVGBuilder", "XMLBuilder", .product(name: "WebTypes", package: "web-types"),
+        "MathMLBuilder", "SVGBuilder", "XMLBuilder", .product(name: "WebTypes", package: "web-types"),
         .product(name: "JSONFormat", package: "web-formats"),
         .product(name: "JSONLDFormat", package: "web-formats"),
         .product(name: "JSONImportMapFormat", package: "web-formats"),

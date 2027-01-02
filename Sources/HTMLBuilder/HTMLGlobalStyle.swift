@@ -19,19 +19,30 @@ import EmbeddedSwiftUtilities
 public final class HTMLGlobalStyle: @unchecked Sendable {
   private static let global = HTMLGlobalStyle()
 
+  private struct Contribution {
+    let identity: [UInt8]
+    let blocks: [String]
+  }
+
   private struct BlockBucket {
     var blocks: [String] = []
-    var contributions: [[String]] = []
+    var contributions: [Contribution] = []
     private var seenContributions: Set<[UInt8]> = []
     private var lastBlockBytes: [UInt8]? = nil
 
     var isEmpty: Bool { blocks.isEmpty }
 
-    private static func contributionKey(_ blocks: [[UInt8]]) -> [UInt8] {
-      var total = 0
+    private static func contributionKey(identity: [UInt8], blocks: [[UInt8]]) -> [UInt8] {
+      var total = 8 + identity.count
       for block in blocks { total += 8 + block.count }
       var key: [UInt8] = []
       key.reserveCapacity(total)
+      var idLen = UInt64(identity.count)
+      for _ in 0..<8 {
+        key.append(UInt8(truncatingIfNeeded: idLen))
+        idLen >>= 8
+      }
+      key.append(contentsOf: identity)
       for block in blocks {
         var len = UInt64(block.count)
         for _ in 0..<8 {
@@ -43,7 +54,7 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
       return key
     }
 
-    mutating func appendContribution(_ rawBlocks: [String]) {
+    mutating func appendContribution(_ rawBlocks: [String], identity: [UInt8]) {
       var normalizedBlocks: [String] = []
       var normalizedBytes: [[UInt8]] = []
       normalizedBlocks.reserveCapacity(rawBlocks.count)
@@ -58,10 +69,10 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
       }
       guard !normalizedBlocks.isEmpty else { return }
 
-      let key = Self.contributionKey(normalizedBytes)
+      let key = Self.contributionKey(identity: identity, blocks: normalizedBytes)
       guard seenContributions.insert(key).inserted else { return }
 
-      contributions.append(normalizedBlocks)
+      contributions.append(Contribution(identity: identity, blocks: normalizedBlocks))
       for idx in 0..<normalizedBlocks.count {
         let bytes = normalizedBytes[idx]
         if let last = lastBlockBytes, last == bytes {
@@ -72,9 +83,9 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
       }
     }
 
-    mutating func appendContributions(_ incoming: [[String]]) {
+    mutating func appendContributions(_ incoming: [Contribution]) {
       for contribution in incoming {
-        appendContribution(contribution)
+        appendContribution(contribution.blocks, identity: contribution.identity)
       }
     }
 
@@ -191,10 +202,23 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
 
   private init() {}
 
-  public func append(_ content: String, styleSheet: String? = nil) {
+  public func append(
+    _ content: String,
+    styleSheet: String? = nil,
+    registrationID: String? = nil,
+    sourceFileID: String = #fileID,
+    sourceLine: UInt = #line,
+    sourceColumn: UInt = #column
+  ) {
     #if CLIENT
       return
     #else
+      let resolvedIdentity: [UInt8]
+      if let registrationID {
+        resolvedIdentity = Array(registrationID.utf8)
+      } else {
+        resolvedIdentity = Array("\(sourceFileID):\(sourceLine):\(sourceColumn)".utf8)
+      }
       synchronized {
         if let styleSheet, ownersOnly {
           if !stringIsEmpty(stringTrim(content)) {
@@ -206,14 +230,14 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
         if let styleSheet {
           let key = ensureOwnerRegistered(styleSheet)
           var bucket = styleSheetBlocks[key] ?? BlockBucket()
-          append(content, to: &bucket)
+          append(content, identity: resolvedIdentity, to: &bucket)
           styleSheetBlocks[key] = bucket
           if !bucket.isEmpty {
             ownersWithRules.insert(key)
           }
           return
         }
-        append(content, to: &defaultBucket)
+        append(content, identity: resolvedIdentity, to: &defaultBucket)
       }
     #endif
   }
@@ -251,7 +275,7 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
     }
   #endif
 
-  private func append(_ content: String, to bucket: inout BlockBucket) {
+  private func append(_ content: String, identity: [UInt8], to bucket: inout BlockBucket) {
     // Split into top-level CSS blocks at brace depth 0 so `@media` / `@container`
     // blocks containing internal blank lines are never severed mid-block.
     var contribution: [String] = []
@@ -261,7 +285,7 @@ public final class HTMLGlobalStyle: @unchecked Sendable {
       contribution.append(trimmed)
     }
     guard !contribution.isEmpty else { return }
-    bucket.appendContribution(contribution)
+    bucket.appendContribution(contribution, identity: identity)
   }
 
   /// Splits `content` on `\n\n` boundaries only when outside `{ ... }` blocks

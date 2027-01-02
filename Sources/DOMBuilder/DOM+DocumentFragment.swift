@@ -18,6 +18,11 @@ extension DOM {
         self.children = []
         super.init(id: id)
       }
+      deinit {
+        if !children.isEmpty {
+          Element.releaseChildrenIteratively(&children)
+        }
+      }
       public override func render(indent: Int = 0) -> String {
         IconSprite.rendering { out in write(to: &out, indent: indent) }
       }
@@ -31,18 +36,9 @@ extension DOM {
         write(to: &out, indent: indent, packed: packed, preserveWhitespace: packed)
       }
       override func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
-        let flatChildren = Element.flattenFragments(children)
-        if packed || preserveWhitespace {
-          for node in flatChildren {
-            node.write(to: &out, indent: 0, packed: preserveWhitespace, preserveWhitespace: preserveWhitespace)
-          }
-          return
-        }
-        for (index, node) in flatChildren.enumerated() {
-          node.write(to: &out, indent: indent, packed: false, preserveWhitespace: false)
-          guard index < flatChildren.count - 1 else { continue }
-          if DOM.prettyHTML { out.append("\n") } else if Element.spaced(node, flatChildren[index + 1]) { out.append(" ") }
-        }
+        Element.writeServerTree(
+          self, to: &out, indent: indent, packed: packed, preserveWhitespace: preserveWhitespace
+        )
       }
       public override var nodeType: HTML.NodeType { .documentFragmentNode }
     }

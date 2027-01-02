@@ -119,12 +119,12 @@ final class DOMAndHTMLBuilderTests: XCTestCase {
     XCTAssertEqual(input().disabled(false).render(), "<input/>")
   }
 
-  // MARK: - Attribute carriage return escaping
+  // MARK: - Attribute and text carriage return escaping
 
-  func testAttributeCarriageReturnIsEscapedAsNumericReference() {
+  func testAttributeAndTextCarriageReturnIsEscapedAsNumericReference() {
     XCTAssertEqual(escapeHTMLAttributeValue("a\rb"), "a&#13;b")
     XCTAssertEqual(div().title("a\rb").render(), "<div title=\"a&#13;b\"></div>")
-    XCTAssertEqual(escapeHTMLTextContent("a\rb"), "a\rb")
+    XCTAssertEqual(escapeHTMLTextContent("a\rb"), "a&#13;b")
   }
 
   // MARK: - DocumentFragment sibling spacing
@@ -448,11 +448,15 @@ final class DOMAndHTMLBuilderTests: XCTestCase {
     }
     """
 
+    func registerCardRules() {
+      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+    }
+
     let collector = HTMLGlobalStyle.collecting {
       // Register the same component contribution twice; the trailing red rule
       // after @media print must survive, while the duplicate registration collapses.
-      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
-      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+      registerCardRules()
+      registerCardRules()
     }
     let sheets = collector.currentStyleSheets()
     XCTAssertEqual(sheets.count, 1)
@@ -486,16 +490,64 @@ final class DOMAndHTMLBuilderTests: XCTestCase {
     )
 
     let left = HTMLGlobalStyle.collecting {
-      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+      registerCardRules()
     }
     let right = HTMLGlobalStyle.collecting {
-      HTMLGlobalStyle.shared.append(orderedCSS, styleSheet: "card-view")
+      registerCardRules()
       HTMLGlobalStyle.shared.append(".badge { color: green; }", styleSheet: "card-view")
     }
     left.append(right)
     XCTAssertEqual(
       left.getAndResetStyleSheets().first?.css,
       orderedCSS + "\n\n.badge { color: green; }\n"
+    )
+
+    // Distinct registration sites emitting A-B-A preserve source order and the final override.
+    let abaCollector = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".card { color: red; }", styleSheet: "aba-view")
+      HTMLGlobalStyle.shared.append(".card { color: blue; }", styleSheet: "aba-view")
+      HTMLGlobalStyle.shared.append(".card { color: red; }", styleSheet: "aba-view")
+    }
+    XCTAssertEqual(
+      abaCollector.getAndResetStyleSheets().first?.css,
+      ".card { color: red; }\n\n.card { color: blue; }\n\n.card { color: red; }\n"
+    )
+
+    // Separate `.style` registration sites preserve A-B-A while repeated rendering deduplicates.
+    func renderABAComponent() {
+      _ = div().class("card").style { selector("&") { color(.red) } }
+      _ = div().class("card").style { selector("&") { color(.blue) } }
+      _ = div().class("card").style { selector("&") { color(.red) } }
+    }
+    let componentLeft = HTMLGlobalStyle.collecting {
+      renderABAComponent()
+      renderABAComponent()
+    }
+    let componentRight = HTMLGlobalStyle.collecting {
+      renderABAComponent()
+    }
+    componentLeft.append(componentRight)
+    XCTAssertEqual(
+      componentLeft.getAndResetStyleSheets().first?.css,
+      ".card {\n  color: red;\n}\n\n.card {\n  color: blue;\n}\n\n.card {\n  color: red;\n}\n"
+    )
+
+    // Intervening raw `@supports` and `@layer` blocks keep distinct A overrides in source order across merges.
+    let supportsBlock = "@supports (color: oklch(0 0 0)) {\n  .card { color: oklch(0.5 0.2 25); }\n}"
+    let layerBlock = "@layer overrides {\n  .card { color: green; }\n}"
+    let mergeLeft = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".card { color: red; }", styleSheet: "cascade-view")
+      HTMLGlobalStyle.shared.append(supportsBlock, styleSheet: "cascade-view")
+    }
+    let mergeRight = HTMLGlobalStyle.collecting {
+      HTMLGlobalStyle.shared.append(".card { color: red; }", styleSheet: "cascade-view")
+      HTMLGlobalStyle.shared.append(layerBlock, styleSheet: "cascade-view")
+      HTMLGlobalStyle.shared.append(".card { color: red; }", styleSheet: "cascade-view")
+    }
+    mergeLeft.append(mergeRight)
+    XCTAssertEqual(
+      mergeLeft.getAndResetStyleSheets().first?.css,
+      ".card { color: red; }\n\n\(supportsBlock)\n\n.card { color: red; }\n\n\(layerBlock)\n\n.card { color: red; }\n"
     )
   }
 }

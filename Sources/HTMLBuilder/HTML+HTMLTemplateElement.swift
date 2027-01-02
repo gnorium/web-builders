@@ -12,6 +12,16 @@ extension HTML {
       super.init("template") { content() }
     }
     public override init(id: Int32) { super.init(id: id) }
+
+    /// The template's inert `DocumentFragment` content (`HTMLTemplateElement.content`).
+    public var content: DOM.DocumentFragment {
+      #if CLIENT
+        if id >= 0, let liveContent = DOM.Element.templateContentFragment(for: id) {
+          return liveContent
+        }
+      #endif
+      return DOM.DocumentFragment(children)
+    }
   }
 }
 

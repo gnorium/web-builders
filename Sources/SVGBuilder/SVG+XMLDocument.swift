@@ -25,7 +25,7 @@ extension SVG.SVGSVGElement {
     if needsRootXLink {
       let hasExplicitXLink = root.attributes.contains { stringEquals($0.0, "xmlns:xlink") }
       if !hasExplicitXLink {
-        try root.addingAttribute(validating: "xmlns:xlink", xlinkNamespaceURI)
+        try root.addingAttribute(validating: "xmlns:xlink", Self.xlinkNamespaceURI)
       }
     }
     return try XML.Document(
@@ -43,15 +43,130 @@ private func namespaceURI(for ns: DOM.Namespace) -> String {
   }
 }
 
-private func domToXML(
+private func asciiLowercased(_ value: String) -> String {
+  let bytes = Array(value.utf8)
+  var lowered: [UInt8] = []
+  lowered.reserveCapacity(bytes.count)
+  for b in bytes {
+    if b >= 0x41 && b <= 0x5A {
+      lowered.append(b + 0x20)
+    } else {
+      lowered.append(b)
+    }
+  }
+  return String(decoding: lowered, as: UTF8.self)
+}
+
+private func isCompactXHTMLLocalName(_ localName: String) -> Bool {
+  stringEquals(localName, "pre")
+    || stringEquals(localName, "textarea")
+    || stringEquals(localName, "listing")
+    || stringEquals(localName, "xmp")
+    || stringEquals(localName, "plaintext")
+    || stringEquals(localName, "a")
+    || stringEquals(localName, "abbr")
+    || stringEquals(localName, "b")
+    || stringEquals(localName, "bdi")
+    || stringEquals(localName, "bdo")
+    || stringEquals(localName, "cite")
+    || stringEquals(localName, "code")
+    || stringEquals(localName, "data")
+    || stringEquals(localName, "del")
+    || stringEquals(localName, "dfn")
+    || stringEquals(localName, "em")
+    || stringEquals(localName, "h1")
+    || stringEquals(localName, "h2")
+    || stringEquals(localName, "h3")
+    || stringEquals(localName, "h4")
+    || stringEquals(localName, "h5")
+    || stringEquals(localName, "h6")
+    || stringEquals(localName, "i")
+    || stringEquals(localName, "ins")
+    || stringEquals(localName, "kbd")
+    || stringEquals(localName, "label")
+    || stringEquals(localName, "legend")
+    || stringEquals(localName, "mark")
+    || stringEquals(localName, "meter")
+    || stringEquals(localName, "option")
+    || stringEquals(localName, "output")
+    || stringEquals(localName, "progress")
+    || stringEquals(localName, "q")
+    || stringEquals(localName, "rp")
+    || stringEquals(localName, "rt")
+    || stringEquals(localName, "ruby")
+    || stringEquals(localName, "s")
+    || stringEquals(localName, "samp")
+    || stringEquals(localName, "small")
+    || stringEquals(localName, "span")
+    || stringEquals(localName, "strong")
+    || stringEquals(localName, "sub")
+    || stringEquals(localName, "sup")
+    || stringEquals(localName, "summary")
+    || stringEquals(localName, "time")
+    || stringEquals(localName, "u")
+    || stringEquals(localName, "var")
+}
+
+private func effectiveDOMChildren(of element: DOM.Element) -> [DOM.Node] {
+  if !element.children.isEmpty {
+    return element.children
+  }
+  if let spriteChildren = element.spriteChildElements, !spriteChildren.isEmpty {
+    var nodes: [DOM.Node] = []
+    nodes.reserveCapacity(spriteChildren.count)
+    for child in spriteChildren {
+      nodes.append(child)
+    }
+    return nodes
+  }
+  if let builder = element.spriteShapeBuilder {
+    let built = builder()
+    var nodes: [DOM.Node] = []
+    nodes.reserveCapacity(built.count)
+    for child in built {
+      nodes.append(child)
+    }
+    return nodes
+  }
+  return []
+}
+
+private func appendReversed(_ nodes: [DOM.Node], to stack: inout [DOM.Node]) {
+  var idx = nodes.count - 1
+  while idx >= 0 {
+    stack.append(nodes[idx])
+    idx -= 1
+  }
+}
+
+private struct ConvertedElementHeader {
+  let xmlElement: XML.Element
+  let defaultNamespace: String
+  let namespaceBindings: [(String, String)]
+  let hasXLinkInScope: Bool
+}
+
+private struct DOMToXMLFrame {
+  let xmlElement: XML.Element
+  let defaultNamespace: String
+  let namespaceBindings: [(String, String)]
+  let hasXLinkInScope: Bool
+  var pendingNodes: [DOM.Node]
+  var converted: [XML.Element]
+  var hasNonTextChild: Bool
+}
+
+private func convertElementHeader(
   _ element: DOM.Element,
-  parentNamespace: String,
+  parentDefaultNamespace: String,
   isRoot: Bool,
   inheritedNamespaces: [(String, String)],
   hasXLinkInScope: Bool,
   needsRootXLink: inout Bool
-) throws -> XML.Element {
-  guard XML.Element.isValidName(element.tag) else {
+) throws -> ConvertedElementHeader {
+  guard let (tagPrefix, tagLocalName) = XML.Element.parseQName(element.tag),
+    !stringEquals(tagPrefix, "xmlns")
+  else {
     throw XMLValidationError.invalidElementName(element.tag)
   }
 
@@ -60,130 +175,200 @@ private func domToXML(
   var declaresXLink = hasXLinkInScope
   var usesXLinkAttr = false
   for (key, value) in attrs {
-    guard XML.Element.isValidName(key) else {
+    guard let (attrPrefix, attrLocalName) = XML.Element.parseQName(key) else {
       throw XMLValidationError.invalidAttributeName(key)
     }
     if stringEquals(key, "xmlns") {
       explicitXMLNS = value
-    } else if stringEquals(key, "xmlns:xlink") {
+    } else if stringEquals(attrPrefix, "xmlns") && stringEquals(attrLocalName, "xlink") {
       declaresXLink = true
-    } else if stringStartsWith(key, "xlink:") {
+    } else if stringEquals(attrPrefix, "xlink") {
       usesXLinkAttr = true
     }
   }
+
+  let effectiveInherited: [(String, String)]
   if usesXLinkAttr && !declaresXLink {
     needsRootXLink = true
+    var withXLink = inheritedNamespaces
+    withXLink.append(("xlink", xlinkNamespaceURI))
+    effectiveInherited = withXLink
+  } else {
+    effectiveInherited = inheritedNamespaces
   }
 
-  let effectiveNamespace: String
+  let effectiveDefaultNS: String
   if let explicit = explicitXMLNS {
-    effectiveNamespace = explicit
-  } else {
-    effectiveNamespace = namespaceURI(for: element.ns)
-    if !isRoot && !stringEquals(effectiveNamespace, parentNamespace) {
-      attrs.append(("xmlns", effectiveNamespace))
+    effectiveDefaultNS = explicit
+  } else if stringIsEmpty(tagPrefix) {
+    effectiveDefaultNS = namespaceURI(for: element.ns)
+    if !isRoot && !stringEquals(effectiveDefaultNS, parentDefaultNamespace) {
+      attrs.append(("xmlns", effectiveDefaultNS))
     }
+  } else {
+    effectiveDefaultNS = parentDefaultNamespace
   }
 
   let dedupedAttrs = XML.Element.deduplicatedAttributes(
     attrs,
     extraAttributes: [],
-    inheritedNamespaces: inheritedNamespaces
+    inheritedNamespaces: effectiveInherited
   )
   let xmlEl = try XML.Element(
     validatingName: element.tag,
     attributes: dedupedAttrs,
-    inheritedNamespaces: inheritedNamespaces
+    inheritedNamespaces: effectiveInherited
   )
-  let currentBindings = XML.Element.extendingNamespaceBindings(
+
+  var currentBindings = XML.Element.extendingNamespaceBindings(
     inheritedNamespaces,
     with: dedupedAttrs
   )
+  if isRoot {
+    var hasExplicitRootXMLNS = false
+    for (key, _) in dedupedAttrs {
+      if stringEquals(key, "xmlns") {
+        hasExplicitRootXMLNS = true
+        break
+      }
+    }
+    if !hasExplicitRootXMLNS {
+      currentBindings = XML.Element.extendingNamespaceBindings(
+        currentBindings,
+        with: [("xmlns", effectiveDefaultNS)]
+      )
+    }
+  }
 
-  var converted: [XML.Element] = []
-  var hasNonTextChild = false
-  func collect(_ nodes: [DOM.Node]) throws {
-    for child in nodes {
+  let resolvedElementNS = XML.Element.resolveNamespace(prefix: tagPrefix, in: currentBindings)
+  if let ns = resolvedElementNS, stringEquals(ns, xhtmlNamespaceURI) {
+    if element.inline || isCompactXHTMLLocalName(asciiLowercased(tagLocalName)) {
+      xmlEl.compactContent = true
+    }
+  }
+
+  return ConvertedElementHeader(
+    xmlElement: xmlEl,
+    defaultNamespace: effectiveDefaultNS,
+    namespaceBindings: currentBindings,
+    hasXLinkInScope: declaresXLink
+  )
+}
+
+private func domToXML(
+  _ rootElement: DOM.Element,
+  parentNamespace: String,
+  isRoot: Bool,
+  inheritedNamespaces: [(String, String)],
+  hasXLinkInScope: Bool,
+  needsRootXLink: inout Bool
+) throws -> XML.Element {
+  let rootHeader = try convertElementHeader(
+    rootElement,
+    parentDefaultNamespace: parentNamespace,
+    isRoot: isRoot,
+    inheritedNamespaces: inheritedNamespaces,
+    hasXLinkInScope: hasXLinkInScope,
+    needsRootXLink: &needsRootXLink
+  )
+  let rootChildren = effectiveDOMChildren(of: rootElement)
+  if rootChildren.isEmpty {
+    return rootHeader.xmlElement
+  }
+
+  var initialPending: [DOM.Node] = []
+  initialPending.reserveCapacity(rootChildren.count)
+  appendReversed(rootChildren, to: &initialPending)
+
+  var stack: [DOMToXMLFrame] = [
+    DOMToXMLFrame(
+      xmlElement: rootHeader.xmlElement,
+      defaultNamespace: rootHeader.defaultNamespace,
+      namespaceBindings: rootHeader.namespaceBindings,
+      hasXLinkInScope: rootHeader.hasXLinkInScope,
+      pendingNodes: initialPending,
+      converted: [],
+      hasNonTextChild: false
+    )
+  ]
+
+  while !stack.isEmpty {
+    let topIndex = stack.count - 1
+    if let child = stack[topIndex].pendingNodes.popLast() {
       if let fragment = child as? DOM.DocumentFragment {
-        try collect(fragment.children)
+        appendReversed(fragment.children, to: &stack[topIndex].pendingNodes)
       } else if let el = child as? DOM.Element {
-        hasNonTextChild = true
-        converted.append(
-          try domToXML(
-            el,
-            parentNamespace: effectiveNamespace,
-            isRoot: false,
-            inheritedNamespaces: currentBindings,
-            hasXLinkInScope: declaresXLink,
-            needsRootXLink: &needsRootXLink
-          )
+        let header = try convertElementHeader(
+          el,
+          parentDefaultNamespace: stack[topIndex].defaultNamespace,
+          isRoot: false,
+          inheritedNamespaces: stack[topIndex].namespaceBindings,
+          hasXLinkInScope: stack[topIndex].hasXLinkInScope,
+          needsRootXLink: &needsRootXLink
         )
+        let elChildren = effectiveDOMChildren(of: el)
+        if elChildren.isEmpty {
+          stack[topIndex].hasNonTextChild = true
+          stack[topIndex].converted.append(header.xmlElement)
+        } else {
+          var childPending: [DOM.Node] = []
+          childPending.reserveCapacity(elChildren.count)
+          appendReversed(elChildren, to: &childPending)
+          stack.append(
+            DOMToXMLFrame(
+              xmlElement: header.xmlElement,
+              defaultNamespace: header.defaultNamespace,
+              namespaceBindings: header.namespaceBindings,
+              hasXLinkInScope: header.hasXLinkInScope,
+              pendingNodes: childPending,
+              converted: [],
+              hasNonTextChild: false
+            )
+          )
+        }
       } else if let text = child as? DOM.Text {
         if let structured = text.structuredNodes {
-          try collect(structured)
+          appendReversed(structured, to: &stack[topIndex].pendingNodes)
         } else if text.isRaw {
           let parsed = try parseValidatedXHTMLFragment(
             text.content,
-            parentNamespace: effectiveNamespace,
-            inheritedNamespaces: currentBindings,
-            hasXLinkInScope: declaresXLink,
+            parentDefaultNamespace: stack[topIndex].defaultNamespace,
+            inheritedNamespaces: stack[topIndex].namespaceBindings,
+            hasXLinkInScope: stack[topIndex].hasXLinkInScope,
             needsRootXLink: &needsRootXLink
           )
           for node in parsed {
             if !(node is XML.Text) {
-              hasNonTextChild = true
+              stack[topIndex].hasNonTextChild = true
             }
-            converted.append(node)
+            stack[topIndex].converted.append(node)
           }
         } else if !stringIsEmpty(text.content) {
-          converted.append(XML.Text(text.content))
+          stack[topIndex].converted.append(XML.Text(text.content))
         }
       }
+    } else {
+      let finished = stack.removeLast()
+      if !finished.hasNonTextChild {
+        var combined = StringBuffer()
+        for item in finished.converted {
+          if let t = item.text { combined.append(t) }
+        }
+        let text = combined.build()
+        if !stringIsEmpty(text) { finished.xmlElement.text = text }
+      } else {
+        finished.xmlElement.children = finished.converted
+      }
+      if stack.isEmpty {
+        return finished.xmlElement
+      }
+      let parentIndex = stack.count - 1
+      stack[parentIndex].hasNonTextChild = true
+      stack[parentIndex].converted.append(finished.xmlElement)
     }
   }
 
-  let effectiveChildren: [DOM.Node]
-  if !element.children.isEmpty {
-    effectiveChildren = element.children
-  } else if let spriteChildren = element.spriteChildElements, !spriteChildren.isEmpty {
-    var nodes: [DOM.Node] = []
-    nodes.reserveCapacity(spriteChildren.count)
-    for child in spriteChildren {
-      nodes.append(child)
-    }
-    effectiveChildren = nodes
-  } else if let builder = element.spriteShapeBuilder {
-    let built = builder()
-    var nodes: [DOM.Node] = []
-    nodes.reserveCapacity(built.count)
-    for child in built {
-      nodes.append(child)
-    }
-    effectiveChildren = nodes
-  } else {
-    effectiveChildren = []
-  }
-
-  try collect(effectiveChildren)
-  if !hasNonTextChild {
-    var combined = StringBuffer()
-    for item in converted {
-      if let t = item.text { combined.append(t) }
-    }
-    let text = combined.build()
-    if !stringIsEmpty(text) { xmlEl.text = text }
-  } else {
-    xmlEl.children = converted
-  }
-  return xmlEl
-}
-
-private func isValidXML10Scalar(_ scalar: Unicode.Scalar) -> Bool {
-  let v = scalar.value
-  return v == 0x09 || v == 0x0A || v == 0x0D
-    || (v >= 0x20 && v <= 0xD7FF)
-    || (v >= 0xE000 && v <= 0xFFFD)
-    || (v >= 0x10000 && v <= 0x10FFFF)
+  return rootHeader.xmlElement
 }
 
 private func isXMLWhitespace(_ b: UInt8) -> Bool {
@@ -250,7 +435,7 @@ private func appendDecodedXMLReference(
         pos += 1
       }
     }
-    guard let scalar = Unicode.Scalar(codePoint), isValidXML10Scalar(scalar) else {
+    guard let scalar = Unicode.Scalar(codePoint), XML.Element.isValidXML10Scalar(scalar) else {
       throw XMLValidationError.invalidXHTMLFragment("Illegal XML 1.0 character reference")
     }
     out.append(contentsOf: scalar.utf8)
@@ -269,7 +454,7 @@ private func appendDecodedXMLReference(
 private struct OpenXHTMLFrame {
   let element: XML.Element
   let name: String
-  let effectiveNamespace: String
+  let defaultNamespace: String
   let namespaceBindings: [(String, String)]
   let hasXLinkInScope: Bool
   var children: [XML.Element]
@@ -280,19 +465,39 @@ private struct OpenXHTMLFrame {
 /// XML 1.0 / XHTML fragment before incorporating it into an `XML.Document`.
 private func parseValidatedXHTMLFragment(
   _ markup: String,
-  parentNamespace: String,
+  parentDefaultNamespace: String,
   inheritedNamespaces: [(String, String)],
   hasXLinkInScope: Bool,
   needsRootXLink: inout Bool
 ) throws -> [XML.Element] {
   guard !stringIsEmpty(markup) else { return [] }
   for scalar in markup.unicodeScalars {
-    guard isValidXML10Scalar(scalar) else {
+    guard XML.Element.isValidXML10Scalar(scalar) else {
       throw XMLValidationError.invalidXHTMLFragment("Illegal XML 1.0 character in XHTML fragment")
     }
   }
 
-  let bytes = Array(markup.utf8)
+  // XML 1.0 §2.11: normalize literal CRLF and CR line endings to LF before scanning,
+  // leaving explicit numeric character references (e.g. `&#13;`) untouched.
+  let rawBytes = Array(markup.utf8)
+  var bytes: [UInt8] = []
+  bytes.reserveCapacity(rawBytes.count)
+  var rawIdx = 0
+  while rawIdx < rawBytes.count {
+    let b = rawBytes[rawIdx]
+    if b == 0x0D {
+      bytes.append(0x0A)
+      if rawIdx + 1 < rawBytes.count && rawBytes[rawIdx + 1] == 0x0A {
+        rawIdx += 2
+      } else {
+        rawIdx += 1
+      }
+    } else {
+      bytes.append(b)
+      rawIdx += 1
+    }
+  }
+
   let maxDepth = 256
   var rootNodes: [XML.Element] = []
   var stack: [OpenXHTMLFrame] = []
@@ -409,7 +614,9 @@ private func parseValidatedXHTMLFragment(
         i += 1
       }
       let tagName = String(decoding: bytes[tagStart..<i], as: UTF8.self)
-      guard XML.Element.isValidName(tagName) else {
+      guard let (tagPrefix, tagLocalName) = XML.Element.parseQName(tagName),
+        !stringEquals(tagPrefix, "xmlns")
+      else {
         throw XMLValidationError.invalidElementName(tagName)
       }
 
@@ -479,7 +686,12 @@ private func parseValidatedXHTMLFragment(
             i = try appendDecodedXMLReference(bytes, from: i, to: &valueBytes)
             continue
           }
-          valueBytes.append(b)
+          // XML 1.0 §3.3.3: normalize literal whitespace characters in attribute values to space.
+          if b == 0x09 || b == 0x0A || b == 0x0D {
+            valueBytes.append(0x20)
+          } else {
+            valueBytes.append(b)
+          }
           i += 1
         }
         guard closedQuote else {
@@ -488,7 +700,7 @@ private func parseValidatedXHTMLFragment(
         attrs.append((attrName, String(decoding: valueBytes, as: UTF8.self)))
       }
 
-      let currentParentNS = stack.last?.effectiveNamespace ?? parentNamespace
+      let currentDefaultNS = stack.last?.defaultNamespace ?? parentDefaultNamespace
       let currentInherited = stack.last?.namespaceBindings ?? inheritedNamespaces
       let currentXLinkScope = stack.last?.hasXLinkInScope ?? hasXLinkInScope
 
@@ -496,48 +708,67 @@ private func parseValidatedXHTMLFragment(
       var declaresXLink = currentXLinkScope
       var usesXLinkAttr = false
       for (key, value) in attrs {
+        guard let (attrPrefix, attrLocalName) = XML.Element.parseQName(key) else {
+          throw XMLValidationError.invalidAttributeName(key)
+        }
         if stringEquals(key, "xmlns") {
           explicitXMLNS = value
-        } else if stringEquals(key, "xmlns:xlink") {
+        } else if stringEquals(attrPrefix, "xmlns") && stringEquals(attrLocalName, "xlink") {
           declaresXLink = true
-        } else if stringStartsWith(key, "xlink:") {
+        } else if stringEquals(attrPrefix, "xlink") {
           usesXLinkAttr = true
         }
       }
+
+      let effectiveInherited: [(String, String)]
       if usesXLinkAttr && !declaresXLink {
         needsRootXLink = true
+        var withXLink = currentInherited
+        withXLink.append(("xlink", xlinkNamespaceURI))
+        effectiveInherited = withXLink
+      } else {
+        effectiveInherited = currentInherited
       }
 
-      // Validate user-supplied attributes strictly before adding any default XHTML xmlns.
-      try XML.Element.validateAttributes(attrs, inheritedNamespaces: currentInherited)
+      // Validate user-supplied attributes strictly before adding any boundary XHTML xmlns.
+      try XML.Element.validateAttributes(attrs, inheritedNamespaces: effectiveInherited)
 
-      let elEffectiveNS: String
+      let elDefaultNS: String
       if let explicit = explicitXMLNS {
-        elEffectiveNS = explicit
-      } else if !stringContains(tagName, ":") && !stringEquals(currentParentNS, xhtmlNamespaceURI) {
+        elDefaultNS = explicit
+      } else if stack.isEmpty && stringIsEmpty(tagPrefix)
+        && !stringEquals(currentDefaultNS, xhtmlNamespaceURI)
+      {
         attrs.append(("xmlns", xhtmlNamespaceURI))
-        elEffectiveNS = xhtmlNamespaceURI
+        elDefaultNS = xhtmlNamespaceURI
       } else {
-        elEffectiveNS = currentParentNS
+        elDefaultNS = currentDefaultNS
       }
 
       let el = try XML.Element(
         validatingName: tagName,
         attributes: attrs,
-        inheritedNamespaces: currentInherited
+        inheritedNamespaces: effectiveInherited
       )
+      let elBindings = XML.Element.extendingNamespaceBindings(currentInherited, with: attrs)
+      let resolvedElementNS = XML.Element.resolveNamespace(prefix: tagPrefix, in: elBindings)
+      if let ns = resolvedElementNS, stringEquals(ns, xhtmlNamespaceURI),
+        isCompactXHTMLLocalName(tagLocalName)
+      {
+        el.compactContent = true
+      }
+
       if isSelfClosing {
         appendNode(el)
       } else {
         guard stack.count < maxDepth else {
           throw XMLValidationError.invalidXHTMLFragment("XHTML fragment exceeds maximum nesting depth")
         }
-        let elBindings = XML.Element.extendingNamespaceBindings(currentInherited, with: attrs)
         stack.append(
           OpenXHTMLFrame(
             element: el,
             name: tagName,
-            effectiveNamespace: elEffectiveNS,
+            defaultNamespace: elDefaultNS,
             namespaceBindings: elBindings,
             hasXLinkInScope: declaresXLink,
             children: [],

@@ -34,12 +34,38 @@ extension DOM {
         if id >= 0 {
           return escapeHTMLTextContent(effectiveText)
         }
+        if structuredNodes != nil {
+          var bytes: [UInt8] = []
+          appendRenderedHTML(self, to: &bytes)
+          return String(decoding: bytes, as: UTF8.self)
+        }
+        return isRaw ? content : escapeHTMLTextContent(content)
+      #else
+        if structuredNodes != nil {
+          return IconSprite.rendering { out in
+            write(to: &out, indent: indent, packed: false, preserveWhitespace: false)
+          }
+        }
+        return isRaw ? content : escapeHTMLTextContent(content)
       #endif
-      return isRaw ? content : escapeHTMLTextContent(content)
     }
 
     #if SERVER
       public override func write(to out: inout String, indent: Int) {
+        write(to: &out, indent: indent, packed: false, preserveWhitespace: false)
+      }
+
+      public override func write(to out: inout String, indent: Int, packed: Bool) {
+        write(to: &out, indent: indent, packed: packed, preserveWhitespace: packed)
+      }
+
+      override func write(to out: inout String, indent: Int, packed: Bool, preserveWhitespace: Bool) {
+        if structuredNodes != nil {
+          DOM.Element.writeServerTree(
+            self, to: &out, indent: indent, packed: packed, preserveWhitespace: preserveWhitespace
+          )
+          return
+        }
         if isRaw { out.append(content) } else { appendEscapedHTML(content, quotes: false, to: &out) }
       }
     #endif

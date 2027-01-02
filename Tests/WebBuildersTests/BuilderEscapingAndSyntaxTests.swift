@@ -3,6 +3,9 @@ import CSSOMBuilder
 import DOMBuilder
 import HTMLBuilder
 import JSBuilder
+#if canImport(JavaScriptCore)
+  import JavaScriptCore
+#endif
 import WebTypes
 import XMLBuilder
 import XCTest
@@ -233,20 +236,59 @@ final class BuilderEscapingAndSyntaxTests: XCTestCase {
     XCTAssertEqual(JSExpression.binary("**", .number(-0.0), .number(2)).build(), "(-0) ** 2")
     XCTAssertEqual(
       JSExpression.binary("**", .number(-Double.infinity), .number(2)).build(),
-      "(-Infinity) ** 2"
+      "(-1/0) ** 2"
     )
 
-    // Non-negative numbers and NaN do not emit a leading unary minus and need no parentheses.
+    // Non-negative finite numbers need no parentheses; special values are already parenthesized.
     XCTAssertEqual(JSExpression.binary("**", .number(2), .number(3)).build(), "2 ** 3")
     XCTAssertEqual(JSExpression.binary("**", .number(0.0), .number(2)).build(), "0 ** 2")
     XCTAssertEqual(
       JSExpression.binary("**", .number(Double.infinity), .number(2)).build(),
-      "Infinity ** 2"
+      "(1/0) ** 2"
     )
-    XCTAssertEqual(JSExpression.binary("**", .number(Double.nan), .number(2)).build(), "NaN ** 2")
-    XCTAssertEqual(JSExpression.binary("**", .number(-Double.nan), .number(2)).build(), "NaN ** 2")
+    XCTAssertEqual(JSExpression.binary("**", .number(Double.nan), .number(2)).build(), "(0/0) ** 2")
+    XCTAssertEqual(JSExpression.binary("**", .number(-Double.nan), .number(2)).build(), "(0/0) ** 2")
     // Right-hand negative number is valid JS without parentheses.
     XCTAssertEqual(JSExpression.binary("**", .number(2), .number(-3)).build(), "2 ** -3")
+  }
+
+  func testSpecialNumericValuesAndUndefinedAreSelfContainedUnderLocalShadowing() {
+    XCTAssertEqual(JSExpression.undefined.build(), "(void 0)")
+    XCTAssertEqual(JSExpression.number(.nan).build(), "(0/0)")
+    XCTAssertEqual(JSExpression.number(.infinity).build(), "(1/0)")
+    XCTAssertEqual(JSExpression.number(-.infinity).build(), "(-1/0)")
+
+    XCTAssertEqual(JSExpression.unary("-", .number(-.infinity)).build(), "-(-1/0)")
+    XCTAssertEqual(JSExpression.unary("typeof", .undefined).build(), "typeof (void 0)")
+    XCTAssertEqual(JSExpression.methodCall(.number(.infinity), "toString", []).build(), "(1/0).toString()")
+    XCTAssertEqual(JSExpression.nullishCoalesce(.undefined, .number(7)).build(), "(void 0) ?? 7")
+
+    let fn = function("f", [JSIdentifier("undefined"), JSIdentifier("NaN"), JSIdentifier("Infinity")]) {
+      `return`(
+        .array([
+          .undefined,
+          .number(.nan),
+          .number(.infinity),
+          .number(-.infinity),
+        ])
+      )
+    }
+    let rendered = fn.render(indent: 0)
+    XCTAssertEqual(
+      rendered,
+      "function f(undefined, NaN, Infinity) {\n  return [(void 0), (0/0), (1/0), (-1/0)];\n}"
+    )
+
+    #if canImport(JavaScriptCore)
+      let ctx = JSContext()!
+      ctx.evaluateScript(rendered)
+      let result = ctx.evaluateScript("f('shadowU', 'shadowN', 'shadowI')")!
+      XCTAssertNil(ctx.exception)
+      XCTAssertTrue(result.atIndex(0).isUndefined)
+      XCTAssertTrue(result.atIndex(1).toDouble().isNaN)
+      XCTAssertEqual(result.atIndex(2).toDouble(), Double.infinity)
+      XCTAssertEqual(result.atIndex(3).toDouble(), -Double.infinity)
+    #endif
   }
 
   // MARK: - `__proto__` computed object key & shorthand exclusion
